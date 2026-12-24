@@ -1,4 +1,4 @@
-// Runs a Rattle program once for each event (a request, a cron, a batch of messages), in an instance of its own.
+// Runs a Rattle program once for each event (a request, a cron, a batch of messages), in an instance as good as new.
 //
 // The program talks to this host over descriptor 3: it writes one call, then reads one reply. A read
 // waits for the reply's promise, with the WebAssembly stack suspended (JSPI), so Rattle code just blocks.
@@ -305,8 +305,9 @@ async function perform(state, bytes) {
   }
 }
 
-function link(module, state) {
-  let memory, pending = new Uint8Array(0), reply = null;
+// An instance of the program, for one event at a time. `state` is that event's.
+function link(module) {
+  let state, memory, pending, reply;
   const bytes = (pointer, size) =>
     new Uint8Array(memory.buffer, Number(BigInt.asUintN(32, pointer)), Number(size));
   const print = (log, pointer, size) => { log(text(bytes(pointer, size)).trimEnd()); return size; };
@@ -376,17 +377,62 @@ function link(module, state) {
   }
   const instance = new WebAssembly.Instance(module, imports);
   memory = instance.exports.memory;
-  return instance;
+  return {
+    memory,
+    globals: Object.keys(instance.exports).filter((name) => name.startsWith('state:')).map((name) => instance.exports[name]),
+    start: WebAssembly.promising(instance.exports._start),
+    begin(next) { state = next; pending = new Uint8Array(0); reply = null; },
+  };
+}
+
+// Making an instance takes about a millisecond on Cloudflare, most of it for the memory. So a few are kept for later
+// events. Each is first put back exactly as it was when new, so nothing of one event can reach another.
+const MOST_IDLE = 4, MOST_IDLE_BYTES = 8 << 20;
+const programs = new WeakMap();
+
+function take(module) {
+  let program = programs.get(module);
+  if (!program) programs.set(module, program = { idle: [], fresh: null });
+  const kept = program.idle.pop();
+  if (kept) return kept;
+  const made = link(module);
+  program.fresh ??= freshState(made);
+  return made;
+}
+
+function freshState({ memory, globals }) {
+  const all = new Uint8Array(memory.buffer);
+  let start = 0, end = all.length;
+  while (start < end && all[start] === 0) start++;
+  while (end > start && all[end - 1] === 0) end--;
+  return { start, data: all.slice(start, end), globals: globals.map((global) => global.value) };
+}
+
+// Only for an instance whose program ended well. Memory never shrinks, so one that grew keeps its new part, as zeros. The
+// program can't tell: where its heap ends is in a global, and it reads the memory's size only to see if it has to grow.
+function giveBack(module, instance) {
+  const { idle, fresh } = programs.get(module);
+  if (idle.length >= MOST_IDLE || fresh.globals.length === 0 || instance.memory.buffer.byteLength > MOST_IDLE_BYTES) return;
+  const all = new Uint8Array(instance.memory.buffer);
+  all.fill(0, 0, fresh.start);
+  all.set(fresh.data, fresh.start);
+  all.fill(0, fresh.start + fresh.data.length);
+  fresh.globals.forEach((value, index) => { instance.globals[index].value = value; });
+  instance.begin(undefined);
+  idle.push(instance);
 }
 
 // Runs the program for one event. Throws if it panics, or if its handler gives an error.
 async function run(module, state) {
+  const instance = take(module);
+  instance.begin(state);
   try {
-    const status = await WebAssembly.promising(link(module, state).exports._start)();
+    const status = await instance.start();
     if ((status & 255) !== 0) throw new Error(`the program ended with status ${status & 255}`);
   } catch (error) {
     if (!(error instanceof Exit && error.status === 0)) throw error;
   }
+  giveBack(module, instance);
   if (state.failure !== undefined) throw new Error(state.failure);
 }
 

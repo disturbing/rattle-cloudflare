@@ -5,7 +5,24 @@ import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import binaryen from 'binaryen';
 import { pins, toolchain } from './toolchain.mjs';
+
+// Exports the module's mutable globals, so that the host can put a finished instance back as it was when new, and reuse it.
+// That needs memory and globals to be all that a program can change, so a module that changes more is left as it is.
+function exportState(bytes) {
+  const module = binaryen.readBinary(bytes);
+  try {
+    if (/\b(table\.(set|grow|fill|copy|init)|(data|elem)\.drop)\b/.test(module.emitText())) return bytes;
+    for (let index = 0; index < module.getNumGlobals(); index++) {
+      const { name, module: from, mutable } = binaryen.getGlobalInfo(module.getGlobalByIndex(index));
+      if (mutable && !from) module.addGlobalExport(name, `state:${index}`);
+    }
+    return module.emitBinary();
+  } finally {
+    module.dispose();
+  }
+}
 
 const usage = 'usage: rattle-cloudflare build [ROOT.rs] [--out DIR] [--object CLASS]... [--stack-size BYTES] [--no-optimize]';
 const here = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -56,6 +73,7 @@ if (values.optimize) {
   copyFileSync(raw, final);
 }
 rmSync(raw);
+writeFileSync(final, exportState(readFileSync(final)));
 if (!WebAssembly.validate(readFileSync(final))) throw new Error('the module that was built is not valid');
 copyFileSync(join(here, 'runtime/host.mjs'), join(out, 'host.mjs'));
 // Cloudflare finds a Durable Object's class among the exports of the Worker's main module.
