@@ -1,4 +1,4 @@
-// Runs a Rattle program once for each request, in an instance of its own.
+// Runs a Rattle program once for each event (a request, a cron, a batch of messages), in an instance of its own.
 //
 // The program talks to this host over descriptor 3: it writes one call, then reads one reply. A read
 // waits for the reply's promise, with the WebAssembly stack suspended (JSPI), so Rattle code just blocks.
@@ -65,11 +65,24 @@ function binding(env, name, method) {
   return found;
 }
 
+const incoming = async (request) =>
+  [request.method, request.url, new Uint8Array(await request.arrayBuffer()), ...flat(request.headers)];
+
+const outgoing = ([method, url, body, ...headers]) =>
+  [text(url), { method: text(method), headers: headersFrom(headers), body: body.length > 0 ? body : undefined }];
+
+const received = async (reply) =>
+  [OK, [String(reply.status), new Uint8Array(await reply.arrayBuffer()), ...flat(reply.headers)]];
+
+function inObject({ storage }) {
+  if (!storage) throw new Error('only a Durable Object has this storage');
+  return storage;
+}
+
 // Each takes the call's fields, and gives the reply's status and fields.
 const operations = {
-  // The request: method, URL, body, then header names and values.
-  0: async ({ request }) =>
-    [OK, [request.method, request.url, new Uint8Array(await request.arrayBuffer()), ...flat(request.headers)]],
+  // The event that the program was started for: its kind, then what that kind has.
+  0: async ({ event }) => [OK, await event()],
   // The response: status, body, then header names and values.
   1: async (state, [status, body, ...headers]) => {
     if (state.response) throw new Error('the program has already responded');
@@ -91,12 +104,7 @@ const operations = {
     return [OK, []];
   },
   // An outgoing request: method, URL, body, headers. The reply is as a response: status, body, headers.
-  5: async (_state, [method, url, body, ...headers]) => {
-    const reply = await fetch(text(url), {
-      method: text(method), headers: headersFrom(headers), body: body.length > 0 ? body : undefined,
-    });
-    return [OK, [String(reply.status), new Uint8Array(await reply.arrayBuffer()), ...flat(reply.headers)]];
-  },
+  5: async (_state, fields) => received(await fetch(...outgoing(fields))),
 };
 
 // A D1 value: a tag, then an i64, an f64, text or bytes.
@@ -171,6 +179,54 @@ Object.assign(operations, {
   },
   // A statement that gives no rows: how many it changed.
   11: async ({ env }, fields) => [OK, [String((await statement(env, fields).run()).meta.changes)]],
+  // A request to another Worker, and one to the Durable Object of a name.
+  12: async ({ env }, [name, ...request]) =>
+    received(await binding(env, text(name), 'fetch').fetch(...outgoing(request))),
+  13: async ({ env }, [name, object, ...request]) => {
+    const objects = binding(env, text(name), 'idFromName');
+    return received(await objects.get(objects.idFromName(text(object))).fetch(...outgoing(request)));
+  },
+  // A Durable Object's own storage: get, put, delete, SQL, and its alarm (milliseconds since 1970).
+  14: async (state, [key]) => {
+    const value = await inObject(state).get(text(key));
+    return value === undefined ? [ABSENT, []] : [OK, [new Uint8Array(value)]];
+  },
+  15: async (state, [key, value]) => {
+    await inObject(state).put(text(key), value.buffer);
+    return [OK, []];
+  },
+  16: async (state, [key]) => {
+    await inObject(state).delete(text(key));
+    return [OK, []];
+  },
+  17: async (state, [sql, ...values]) => {
+    const cursor = inObject(state).sql.exec(text(sql), ...values.map(decodeValue));
+    const rows = [...cursor.raw()], names = cursor.columnNames;
+    return [OK, [String(names.length), ...names, ...rows.flatMap((row) => row.map(encodeValue))]];
+  },
+  18: async (state, [time]) => {
+    await inObject(state).setAlarm(Number(text(time)));
+    return [OK, []];
+  },
+  // Queues: send a message, and ask for one of this batch again, after some seconds.
+  19: async ({ env }, [name, type, body]) => {
+    const isText = text(type) === 'text';
+    await binding(env, text(name), 'sendBatch').send(isText ? text(body) : body, { contentType: isText ? 'text' : 'bytes' });
+    return [OK, []];
+  },
+  20: async ({ messages }, [index, seconds]) => {
+    const message = messages?.[Number(text(index))];
+    if (!message) throw new Error('this event has no such message');
+    message.retry({ delaySeconds: Number(text(seconds)) });
+    return [OK, []];
+  },
+  // Several calls at the same time. Each field is a whole call, and each of the reply's a whole reply.
+  21: async (state, calls) => [OK, await Promise.all(calls.map((call) => perform(state, call)))],
+  // The handler gave an error.
+  22: async (state, [why]) => {
+    state.failure = text(why);
+    return [OK, []];
+  },
 });
 
 async function perform(state, bytes) {
@@ -257,18 +313,58 @@ function link(module, state) {
   return instance;
 }
 
-export async function handle(module, request, env) {
-  const state = { request, env, response: null };
+// Runs the program for one event. Throws if it panics, or if its handler gives an error.
+async function run(module, state) {
   try {
     const status = await WebAssembly.promising(link(module, state).exports._start)();
     if ((status & 255) !== 0) throw new Error(`the program ended with status ${status & 255}`);
+  } catch (error) {
+    if (!(error instanceof Exit && error.status === 0)) throw error;
+  }
+  if (state.failure !== undefined) throw new Error(state.failure);
+}
+
+async function respond(module, state) {
+  try {
+    await run(module, state);
     if (!state.response) throw new Error('the program ended without a response');
     return state.response;
   } catch (error) {
-    if (error instanceof Exit && error.status === 0 && state.response) return state.response;
     console.error(`rattle-cloudflare: ${error?.message ?? error}`);
     return new Response('Internal Server Error', { status: 500 });
   }
 }
 
-export const createWorker = (module) => ({ fetch: (request, env) => handle(module, request, env) });
+function messageBody(body) {
+  if (typeof body === 'string') return body;
+  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) return new Uint8Array(body.buffer ?? body, body.byteOffset ?? 0, body.byteLength);
+  return JSON.stringify(body);
+}
+
+export const createWorker = (module) => ({
+  fetch: (request, env) => respond(module, { env, event: async () => ['fetch', ...await incoming(request)] }),
+  // An error in these two is thrown on, so that Cloudflare records it, and sends the messages again.
+  scheduled: ({ cron, scheduledTime }, env) =>
+    run(module, { env, event: async () => ['scheduled', cron, String(scheduledTime)] }),
+  queue: ({ queue, messages }, env) => run(module, {
+    env,
+    messages,
+    event: async () =>
+      ['queue', queue, ...messages.flatMap(({ id, attempts, body }) => [id, String(attempts), messageBody(body)])],
+  }),
+});
+
+/** The class of a Durable Object, whose handlers the program has under this name. */
+export const createObject = (module, name) => class {
+  constructor({ id, storage }, env) {
+    this.state = (event) => ({ env, storage, event: async () => ['object', name, id.name ?? id.toString(), ...await event()] });
+  }
+
+  fetch(request) {
+    return respond(module, this.state(async () => ['fetch', ...await incoming(request)]));
+  }
+
+  alarm() {
+    return run(module, this.state(async () => ['alarm']));
+  }
+};

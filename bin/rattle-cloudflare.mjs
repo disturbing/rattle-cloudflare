@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { pins, toolchain } from './toolchain.mjs';
 
-const usage = 'usage: rattle-cloudflare build [ROOT.rs] [--out DIR] [--stack-size BYTES] [--no-optimize]';
+const usage = 'usage: rattle-cloudflare build [ROOT.rs] [--out DIR] [--object CLASS]... [--stack-size BYTES] [--no-optimize]';
 const here = dirname(dirname(fileURLToPath(import.meta.url)));
 // The features that workerd has and that the backend emits. Not --all-features, which writes encodings V8 refuses.
 const features = ['bulk-memory', 'bulk-memory-opt', 'sign-ext', 'mutable-globals', 'nontrapping-float-to-int',
@@ -18,6 +18,7 @@ const { values, positionals } = parseArgs({
   allowNegative: true,
   options: {
     out: { type: 'string', default: 'build' },
+    object: { type: 'string', multiple: true, default: [] },
     'stack-size': { type: 'string', default: '1048576' },
     optimize: { type: 'boolean', default: true },
   },
@@ -25,6 +26,9 @@ const { values, positionals } = parseArgs({
 if (positionals[0] !== 'build' || positionals.length > 2) {
   console.error(usage);
   process.exit(2);
+}
+for (const name of values.object) {
+  if (!/^[A-Za-z_$][\w$]*$/.test(name)) throw new Error(`--object ${name}: not the name of a class`);
 }
 const root = resolve(positionals[1] ?? 'src/main.rs');
 const out = resolve(values.out);
@@ -53,5 +57,8 @@ if (values.optimize) {
 }
 rmSync(raw);
 if (!WebAssembly.validate(readFileSync(final))) throw new Error('the module that was built is not valid');
-for (const file of ['host.mjs', 'shim.mjs']) copyFileSync(join(here, 'runtime', file), join(out, file));
+copyFileSync(join(here, 'runtime/host.mjs'), join(out, 'host.mjs'));
+// Cloudflare finds a Durable Object's class among the exports of the Worker's main module.
+const objects = values.object.map((name) => `export const ${name} = createObject(program, '${name}');\n`);
+writeFileSync(join(out, 'shim.mjs'), readFileSync(join(here, 'runtime/shim.mjs'), 'utf8') + objects.join(''));
 console.error(`rattle-cloudflare: ${final} (${statSync(final).size} bytes)`);

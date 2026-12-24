@@ -7,6 +7,32 @@ const CHANNEL: u32 = 3;
 
 /// The reply's fields, or `None` if what was asked for is absent.
 pub fn call(operation: u8, fields: &[&[u8]]) -> Result<Option<Vec<Vec<u8>>>, Error> {
+    let message = encode(operation, fields);
+    if io::write_all(CHANNEL, &message[..]).is_err() {
+        return Err(broken());
+    }
+    let mut prefix = [0u8; 4];
+    fill(&mut prefix)?;
+    let mut reply = vec![0u8; u32::from_le_bytes(prefix) as usize];
+    fill(&mut reply[..])?;
+    decode(&reply[..])
+}
+
+/// Makes calls that `encode` wrote at the same time. The replies are in the calls' order.
+pub fn call_all(calls: &Vec<Vec<u8>>) -> Result<Vec<Result<Option<Vec<Vec<u8>>>, Error>>, Error> {
+    let mut fields: Vec<&[u8]> = Vec::new();
+    for call in calls.iter() {
+        fields.push(&call[..]);
+    }
+    let mut replies = Vec::new();
+    for reply in call(21, &fields[..])?.unwrap_or(Vec::new()).iter() {
+        // Each has its own size in front.
+        replies.push(if reply.len() < 4 { Err(broken()) } else { decode(&reply[4..]) });
+    }
+    Ok(replies)
+}
+
+pub fn encode(operation: u8, fields: &[&[u8]]) -> Vec<u8> {
     let mut size = 1;
     for field in fields.iter() {
         size += 4 + field.len();
@@ -18,13 +44,11 @@ pub fn call(operation: u8, fields: &[&[u8]]) -> Result<Option<Vec<Vec<u8>>>, Err
         message.extend_from_slice(&(field.len() as u32).to_le_bytes());
         message.extend_from_slice(field);
     }
-    if io::write_all(CHANNEL, &message[..]).is_err() {
-        return Err(broken());
-    }
-    let mut prefix = [0u8; 4];
-    fill(&mut prefix)?;
-    let mut reply = vec![0u8; u32::from_le_bytes(prefix) as usize];
-    fill(&mut reply[..])?;
+    message
+}
+
+/// A reply without its size.
+fn decode(reply: &[u8]) -> Result<Option<Vec<Vec<u8>>>, Error> {
     if reply.is_empty() {
         return Err(broken());
     }
