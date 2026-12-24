@@ -781,6 +781,7 @@ async function execute(module, state) {
 // handler for. It can call nothing outside, and what it prints is dropped. The instance is then put back as new, as after
 // any event, or dropped if the run failed.
 async function warmUp(module) {
+  if (programs.has(module)) return; // A Worker with several classes comes here for each.
   try {
     await execute(module, { warming: true, event: async () => ['none'] });
   } catch { /* The first request will show what is wrong. */ }
