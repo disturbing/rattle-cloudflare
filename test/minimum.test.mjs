@@ -34,7 +34,8 @@ const config :Workerd.Config = (
   const { default: binary } = createRequire(import.meta.url)('workerd-minimum');
   const server = spawn(binary, ['serve', join(folder, 'config.capnp'), '--control-fd=3'],
     { stdio: ['ignore', 'inherit', 'inherit', 'pipe'] });
-  t.after(async () => { if (server.exitCode === null && server.kill()) await once(server, 'exit'); });
+  // Not SIGTERM: this release sometimes ignores it, with a Worker in plain JavaScript too. The server keeps nothing.
+  t.after(async () => { if (server.exitCode === null && server.kill('SIGKILL')) await once(server, 'exit'); });
   // workerd says on descriptor 3 which port it was given, once it listens.
   const port = await new Promise((resolve, reject) => {
     server.once('error', reject);
