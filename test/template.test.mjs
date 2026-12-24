@@ -1,8 +1,8 @@
 // Makes a project from the template, runs `wrangler dev` on it, and changes its code while that runs.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 
-test('a project from the template runs, and takes a change without a restart', async (t) => {
+test('a project from the template runs, and takes changes without a restart', async (t) => {
   // Docker on macOS shares only some folders, by their real paths.
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'rattle-cloudflare-'))), project = join(folder, 'my-worker');
   t.after(() => rmSync(folder, { recursive: true, force: true }));
@@ -20,6 +20,23 @@ test('a project from the template runs, and takes a change without a restart', a
   assert.throws(init, /isn't empty/);
   for (const file of ['package.json', 'wrangler.jsonc']) assert.match(readFileSync(join(project, file), 'utf8'), /"name": "my-worker"/);
   assert.match(readFileSync(join(project, '.gitignore'), 'utf8'), /^build\/$/m);
+  const skill = (agent) => readFileSync(join(project, agent, 'skills/rattle-worker/SKILL.md'), 'utf8');
+  assert.match(skill('.claude'), /^---\nname: rattle-worker\n/);
+  assert.equal(skill('.agents'), skill('.claude'));
+  // The skill's example and the program that comes with the template have to compile.
+  const example = /```rust\n([^]*?)```/.exec(skill('.claude'))[1];
+  for (const [name, source] of [['example', example], ['first', readFileSync(join(project, 'src/main.rs'), 'utf8')]]) {
+    mkdirSync(join(folder, name));
+    writeFileSync(join(folder, name, 'main.rs'), source);
+    execFileSync(process.execPath, [join(repository, 'bin/rattle-cloudflare.mjs'), 'build', join(folder, name, 'main.rs'), '--out', join(folder, name, 'build')], { stdio: 'pipe' });
+  }
+  copyFileSync(join(repository, 'test/live/main.rs'), join(project, 'src/main.rs'));
+  const config = join(project, 'wrangler.jsonc');
+  writeFileSync(config, readFileSync(config, 'utf8').replace('--out build"', '--out build --object Room"').replace('"observability"', `
+    "kv_namespaces": [{ "binding": "USERS", "id": "00000000000000000000000000000000" }],
+    "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+    "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+    "observability"`));
   // As `npm install` would, but with this repository's own version.
   const modules = join(project, 'node_modules');
   mkdirSync(join(modules, '.bin'), { recursive: true });
@@ -50,19 +67,42 @@ test('a project from the template runs, and takes a change without a restart', a
     }
     ended.then(() => reject(new Error(`wrangler ended:\n${lines.join('\n')}`)));
   });
-  const say = async () => (await fetch(url)).text();
-  assert.equal(await say(), 'Hello from Rattle!');
+  // While it reloads, a request may be cut off.
+  const ask = async (path, body) => (await fetch(new URL(path, url), body && { method: 'POST', body, headers: { connection: 'close' } })).text();
+  const change = async (file, from, to, wanted) => {
+    const path = join(project, 'src', file), started = performance.now();
+    writeFileSync(path, readFileSync(path, 'utf8').replace(from, to));
+    let now;
+    while (performance.now() < started + 60_000) {
+      now = await ask('/').catch(() => '');
+      if (now.includes(wanted)) {
+        t.diagnostic(`${wanted}: live after ${((performance.now() - started) / 1000).toFixed(1)} s`);
+        return now;
+      }
+      await new Promise((resolve) => { setImmediate(resolve); });
+    }
+    throw new Error(`still ${now}\n${lines.join('\n')}`);
+  };
+  const kept = async () => assert.deepEqual([await ask('/get'), await ask('/room')], ['in KV', 'in the object']);
 
-  const main = join(project, 'src/main.rs');
-  const started = performance.now();
-  writeFileSync(main, readFileSync(main, 'utf8').replace('Hello from Rattle!', 'Changed'));
-  let now;
-  for (const end = started + 90_000; performance.now() < end;) {
-    // While it reloads, a request may be cut off.
-    now = await say().catch(() => null);
-    if (now === 'Changed') break;
-    await new Promise((resolve) => { setImmediate(resolve); });
-  }
-  assert.equal(now, 'Changed', lines.join('\n'));
-  t.diagnostic(`the change was live after ${((performance.now() - started) / 1000).toFixed(1)} s`);
+  assert.equal(await ask('/'), 'one');
+  await ask('/put', 'in KV');
+  await ask('/room', 'in the object');
+  await kept();
+  await change('main.rs', '"one"', '"two"', 'two');
+  await kept();
+
+  // Code that doesn't compile: every answer has the compiler's message, and a deploy fails.
+  assert.match(await change('main.rs', '"two"', 'three', "doesn't compile"), /nothing named `three` is in scope\n --> src\/main\.rs:\d+:\d+/);
+  assert.match(await ask('/room'), /doesn't compile/);
+  const build = spawnSync(process.execPath, [join(repository, 'bin/rattle-cloudflare.mjs'), 'build', 'src/main.rs', '--out', join(folder, 'other')],
+    { cwd: project, encoding: 'utf8', env: { ...process.env, WRANGLER_COMMAND: 'deploy' } });
+  assert.equal(build.status, 1);
+  assert.match(build.stderr, /^error: nothing named `three` is in scope$/m);
+
+  // Mended, and with a second file.
+  writeFileSync(join(project, 'src/words.rs'), 'pub const WORD: &str = "four";\n');
+  await change('main.rs', 'const VERSION: &str = three;', 'mod words;\n\nconst VERSION: &str = words::WORD;', 'four');
+  await change('words.rs', 'four', 'five', 'five');
+  await kept();
 });

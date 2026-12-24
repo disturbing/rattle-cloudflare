@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { pins, toolchain } from './toolchain.mjs';
@@ -31,6 +31,33 @@ const here = dirname(dirname(fileURLToPath(import.meta.url)));
 const features = ['bulk-memory', 'bulk-memory-opt', 'sign-ext', 'mutable-globals', 'nontrapping-float-to-int',
   'multivalue', 'simd', 'reference-types'].map((name) => `--enable-${name}`);
 
+// Ends the build because the program doesn't compile. `wrangler dev` holds back every request after a build that failed, so for
+// it the build succeeds with a Worker that answers with the compiler's message, until the next change.
+function refuse(message) {
+  process.stderr.write(message);
+  if (process.env.WRANGLER_COMMAND !== 'dev') process.exit(1);
+  const lines = [
+    `const message = ${JSON.stringify(`This Worker doesn't compile:\n\n${message}`)};`,
+    'const refuse = () => { throw new Error(message); };',
+    "const fetch = () => new Response(message, { status: 500, headers: { 'content-type': 'text/plain; charset=utf-8' } });",
+    'export default { fetch, scheduled: refuse, queue: refuse, email: refuse };',
+    ...values.object.map((name) => `export class ${name} { fetch() { return fetch(); } alarm() { refuse(); } }`),
+  ];
+  if (values.workflow.length > 0) lines.push("import { WorkflowEntrypoint } from 'cloudflare:workers';");
+  lines.push(...values.workflow.map((name) => `export class ${name} extends WorkflowEntrypoint { run() { refuse(); } }`));
+  writeFileSync(join(out, 'shim.mjs'), `${lines.join('\n')}\n`);
+  process.exit(0);
+}
+
+// Runs the compiler. What it writes on standard error is shown, and kept in case it fails.
+function compile(program, parameters) {
+  const { status, signal, stderr, error } = spawnSync(program, parameters, { stdio: ['ignore', 'inherit', 'pipe'], encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (error) refuse(`rattle-cloudflare: can't run ${program}: ${error.message}\n`);
+  // In the container the program is in /app.
+  if (status !== 0) refuse(stderr.replaceAll('--> /app/', () => `--> ${join(relative(process.cwd(), dirname(root)), '/')}`) || `rattle-cloudflare: the compiler ended with ${signal ?? status}\n`);
+  process.stderr.write(stderr);
+}
+
 // Makes a project from the template, named after its folder.
 function init(folder) {
   const name = basename(folder);
@@ -43,6 +70,8 @@ function init(folder) {
     process.exit(2);
   }
   cpSync(join(here, 'template'), folder, { recursive: true });
+  // The same skill, where Codex and other agents look for it.
+  cpSync(join(here, 'template/.claude/skills'), join(folder, '.agents/skills'), { recursive: true });
   // npm would leave out a file that is called .gitignore.
   renameSync(join(folder, 'gitignore'), join(folder, '.gitignore'));
   for (const file of ['package.json', 'wrangler.jsonc']) {
@@ -89,13 +118,12 @@ for (const name of readdirSync(join(here, 'worker/src')).sort()) version.update(
 const compiled = `${home}-worker`, crate = version.digest('hex').slice(0, 32);
 mkdirSync(compiled, { recursive: true });
 if (native) {
-  execFileSync(join(here, 'bin/compile.sh'), [home, join(here, 'worker/src/lib.rs'), root, out, stack, join(compiled, crate)], { stdio: 'inherit' });
+  compile(join(here, 'bin/compile.sh'), [home, join(here, 'worker/src/lib.rs'), root, out, stack, join(compiled, crate)]);
 } else {
-  execFileSync('docker', ['run', '--rm', '--platform', 'linux/amd64', '--network', 'none',
+  compile('docker', ['run', '--rm', '--platform', 'linux/amd64', '--network', 'none',
     '-v', `${home}:/toolchain:ro`, '-v', `${here}/bin:/tool:ro`, '-v', `${here}/worker:/worker:ro`,
     '-v', `${dirname(root)}:/app:ro`, '-v', `${compiled}:/compiled`, '-v', `${out}:/out`, pins.image,
-    'bash', '/tool/compile.sh', '/toolchain', '/worker/src/lib.rs', `/app/${basename(root)}`, '/out', stack, `/compiled/${crate}`],
-  { stdio: 'inherit' });
+    'bash', '/tool/compile.sh', '/toolchain', '/worker/src/lib.rs', `/app/${basename(root)}`, '/out', stack, `/compiled/${crate}`]);
 }
 
 const raw = join(out, 'raw.wasm'), final = join(out, 'app.wasm');
