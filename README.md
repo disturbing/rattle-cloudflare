@@ -124,7 +124,7 @@ In about this order. None of it is done yet.
 | Next | `request.cf` (a visitor's country, city and more), `redirect: "manual"` | Small, and login flows need the second |
 | Next | Faster edits in `npm run dev` | Each is a full build now. The compiler in `disturbing/rattle` can now compile only what changed, but it still makes the whole module again, so in a test an edit took as long as now, about 2 s on a busy Mac. That part has to become incremental first |
 | Next | Trying the untested bindings live | See above |
-| Then | Our own WebAssembly backend | The present one is interim. The new one is in `disturbing/rattle`; this repository doesn't use it yet |
+| Then | Our own WebAssembly backend | The present one is interim. The new one is in `disturbing/rattle` and [can be tried](#work-on-this-repository). It becomes the default once a release has it |
 | Then | Less time for each request, and faster JSON | Where Rattle is furthest behind: see [Performance](#performance) |
 | Then | Proofs | Nothing in this repository is proved yet |
 | Later | Windows, Intel Macs and ARM Linux without Docker | |
@@ -261,6 +261,9 @@ Workers deployed to Cloudflare always run on a new enough workerd. The minimum m
 
 The compiler runs directly on Macs with Apple silicon and on x86-64 Linux with AVX2. On Windows and other computers it runs in Docker for now.
 `RATTLE_CLOUDFLARE_DOCKER=1` uses Docker anywhere.
+
+To try our own backend, set `RATTLE_CLOUDFLARE_COMPILER` to an unpacked compiler of `disturbing/rattle` that has `rattle build --target wasm32`: a
+folder with `bin/rattle` and `library/`. All tests pass with it. It isn't the default yet, as no release has it.
 
 `rattle-cloudflare build src/main.rs --out build` writes `app.wasm`, `host.mjs` and `shim.mjs`. Point `main` in `wrangler.jsonc` at
 `build/shim.mjs`, and `wrangler dev` and `wrangler deploy` work as for any Worker. The template has Wrangler run the build itself, through
