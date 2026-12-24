@@ -9,7 +9,9 @@ const build = fileURLToPath(new URL('../examples/kv-json/build/', import.meta.ur
 // Notes each instance that the host makes. /inspect compares them all with a new one.
 const probe = `
   const made = [], Instance = WebAssembly.Instance;
-  WebAssembly.Instance = function (...given) { const one = new Instance(...given); made.push(one); return one; };
+  // A module of the interim backend exports its memory, and one of our own is given it.
+  const look = (one, imports) => ({ exports: one.exports, memory: one.exports.memory ?? imports.host.m });
+  WebAssembly.Instance = function (module, imports) { const one = new Instance(module, imports); made.push(look(one, imports)); return one; };
   import program from './app.wasm';
   import { createWorker } from './host.mjs';
   const worker = createWorker(program);
@@ -17,9 +19,11 @@ const probe = `
   function sameAsNew(one) {
     const imports = {};
     for (const { module, name } of WebAssembly.Module.imports(program)) (imports[module] ??= {})[name] = () => 0n;
-    const fresh = new Instance(program, imports);
-    const a = new Uint8Array(fresh.exports.memory.buffer), b = new Uint8Array(one.exports.memory.buffer);
-    return b.every((byte, at) => byte === (a[at] ?? 0)) && globals(fresh).length > 0
+    const [notes] = WebAssembly.Module.customSections(program, 'rattle-cloudflare').map((bytes) => JSON.parse(new TextDecoder().decode(bytes)));
+    if (notes) imports.host.m = new WebAssembly.Memory({ initial: notes.pages, maximum: 65536 });
+    const fresh = look(new Instance(program, imports), imports);
+    const a = new Uint8Array(fresh.memory.buffer), b = new Uint8Array(one.memory.buffer);
+    return b.every((byte, at) => byte === (a[at] ?? 0)) && (notes ? notes.reusable : globals(fresh).length > 0)
       && globals(fresh).every((value, at) => value === globals(one)[at]);
   }
   export default {
