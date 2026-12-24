@@ -26,6 +26,10 @@ impl Binding {
         Binding { place: "storage", name: String::from("storage") }
     }
 
+    pub(crate) fn object(binding: &str, name: &str) -> Binding {
+        Binding { place: "object", name: Json::List(vec![Json::text(binding), Json::text(name)]).write() }
+    }
+
     pub fn call(&self, method: &str, arguments: Vec<Json>) -> Call {
         self.start().call(method, arguments)
     }
@@ -47,6 +51,7 @@ pub struct Call {
     blobs: Vec<Vec<u8>>,
 }
 
+/// What a method gives, of a binding or of this Worker.
 pub enum Answer {
     Json(Json),
     Bytes(Vec<u8>),

@@ -1,0 +1,14 @@
+{
+  "name": "rattle-rpc",
+  "main": "build/shim.mjs",
+  "compatibility_date": "2026-12-17",
+  // A Worker can call its own entrypoints, as here. For another Worker, put its name as the `service`.
+  "services": [
+    { "binding": "MATHS", "service": "rattle-rpc" },
+    { "binding": "ADMIN", "service": "rattle-rpc", "entrypoint": "Admin", "props": { "role": "owner" } }
+  ],
+  // Where the example sends its notes.
+  "vars": { "LOG": "https://example.com/" },
+  "durable_objects": { "bindings": [{ "name": "COUNTERS", "class_name": "Counter" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Counter"] }]
+}

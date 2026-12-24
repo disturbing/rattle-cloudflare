@@ -8,6 +8,7 @@
 //   field: u32 size, bytes.  Integers are little-endian.
 
 import { connect } from 'cloudflare:sockets';
+import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 
 // JSPI came with this release. Cloudflare's own servers are always newer; an old local install may not be.
 // package.json and the README state it too, and test/minimum.test.mjs runs exactly this one.
@@ -96,6 +97,7 @@ function held(state, id) {
 
 const opened = (state, stream) => hold(state, { stream, reader: null });
 const readerOf = (thing) => (thing.reader ??= thing.stream?.getReader());
+const cancel = async ({ reader, stream }) => { await (reader ?? stream)?.cancel(); };
 const writerOf = (state, id) => {
   const writer = id.length > 0 ? held(state, id).writer : state.writer;
   if (!writer) throw new Error('this is not open for writing');
@@ -135,6 +137,27 @@ const plain = (value) => JSON.stringify(value, (_key, inner) => {
   return inner;
 }) ?? 'null';
 
+// The arguments of a method that another Worker calls: as JSON with stand-ins, and then the bytes that they stand for.
+// What has no stand-in, such as a function, is an error, as it would be lost otherwise.
+function pack(state, values) {
+  const blobs = [];
+  const json = JSON.stringify(values, function (key, inner) {
+    const value = this[key];  // A date has already become a string in `inner`.
+    if (value instanceof Date) return { $date: value.getTime() };
+    if (value instanceof ArrayBuffer) return { $bytes: blobs.push(new Uint8Array(value)) - 1 };
+    if (ArrayBuffer.isView(value)) return { $bytes: blobs.push(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)) - 1 };
+    if (value instanceof ReadableStream) return { $stream: opened(state, value) };
+    if (typeof value === 'bigint') return String(value);
+    if (value instanceof Map) return Object.fromEntries(value);
+    if (value instanceof Set) return [...value];
+    const isPlain = value === null || typeof value !== 'object' || Array.isArray(value)
+      || [Object.prototype, null].includes(Object.getPrototypeOf(value));
+    if (!isPlain || typeof value === 'function') throw new TypeError('a Rattle Worker takes only data, bytes and streams as arguments');
+    return inner;
+  });
+  return [json, ...blobs];
+}
+
 async function answer(state, value) {
   if (value instanceof Response) return [OK, ['response', ...(await received(state, value))[1]]];
   if (value instanceof ReadableStream) return [OK, ['stream', opened(state, value)]];
@@ -146,6 +169,11 @@ const targets = {
   binding: ({ env }, name) => {
     if (!Object.hasOwn(env, name) || typeof env[name] === 'string') throw new Error(`no binding named ${name}`);
     return env[name];
+  },
+  // A Durable Object: its binding and its name.
+  object: ({ env }, both) => {
+    const [name, object] = JSON.parse(both), objects = binding(env, name, 'idFromName');
+    return objects.get(objects.idFromName(object));
   },
   storage: (state) => inObject(state),
   email: ({ email }) => {
@@ -397,12 +425,17 @@ Object.assign(operations, {
   32: async (state, [where, name, steps, ...blobs]) => {
     if (!Object.hasOwn(targets, text(where))) throw new Error('no such target');
     let value = await targets[text(where)](state, text(name));
+    const given = [];
     for (const { call, get, args = [] } of revive(text(steps), blobs)) {
       if (value === null || value === undefined) throw new Error(`there is nothing to take ${call ?? get} of`);
       if (call !== undefined && typeof value[call] !== 'function') throw new Error(`${text(name)} has no method ${call}`);
       value = call === undefined ? await value[get] : await value[call](...args);
+      if (value !== null && typeof value === 'object') given.push(value);
     }
-    return answer(state, value);
+    const reply = await answer(state, value);
+    // Another Worker goes on running for as long as what it gave us isn't disposed of. A stream is still to be read.
+    if (reply[1][0] !== 'stream') for (const thing of given.reverse()) thing[Symbol.dispose]?.();
+    return reply;
   },
   // Streams and TCP connections: read a part, write one, and end. No number means the response's own body.
   33: async (state, [id]) => {
@@ -427,6 +460,7 @@ Object.assign(operations, {
       const thing = held(state, id);
       if (thing.reader) throw new Error('a part of this stream was already read');
       body = thing.stream;
+      thing.passedOn = true;
     } else {
       const { readable, writable } = new IdentityTransformStream();
       body = readable;
@@ -501,9 +535,39 @@ Object.assign(operations, {
   // A request to a Worker of a dispatch namespace.
   47: async (state, [name, worker, ...request]) =>
     received(state, await binding(state.env, text(name), 'get').get(text(worker)).fetch(...outgoing(request))),
+  // What a method that another Worker called gives: JSON, bytes, or an open stream.
+  48: async (state, [kind, value]) => {
+    if (text(kind) === 'json') state.output = JSON.parse(text(value));
+    else if (text(kind) === 'bytes') state.output = value;
+    else {
+      const thing = held(state, value);
+      if (thing.reader) throw new Error('a part of this stream was already read');
+      state.output = thing.stream;
+      thing.passedOn = true;
+    }
+    state.responded?.();
+    return [OK, []];
+  },
   // The handler gave an error.
   22: async (state, [why]) => {
     state.failure = text(why);
+    state.responded?.();
+    return [OK, []];
+  },
+  // Go on even if the client leaves.
+  49: async ({ keep }) => {
+    keep?.();
+    return [OK, []];
+  },
+  50: async ({ messages }, [index]) => {
+    const message = messages?.[Number(text(index))];
+    if (!message) throw new Error('this event has no such message');
+    message.ack();
+    return [OK, []];
+  },
+  // The rest of a stream isn't wanted.
+  51: async (state, [id]) => {
+    await cancel(held(state, id));
     return [OK, []];
   },
 });
@@ -635,8 +699,8 @@ function giveBack(module, instance) {
   idle.push(instance);
 }
 
-// Runs the program for one event. Throws if it panics, or if its handler gives an error.
-async function run(module, state) {
+// Runs the program for one event. Throws if it panics.
+async function execute(module, state) {
   const instance = take(module);
   instance.begin(state);
   try {
@@ -646,24 +710,59 @@ async function run(module, state) {
     if (!(error instanceof Exit && error.status === 0)) throw error;
   }
   giveBack(module, instance);
+  // An unread body would hold its connection for as long as a response is still being sent.
+  for (const thing of state.held?.values() ?? []) if (!thing.passedOn) cancel(thing).catch(() => {});
+}
+
+// The same for an event without an answer. Throws if the handler gives an error too.
+async function run(module, state) {
+  await execute(module, state);
   if (state.failure !== undefined) throw new Error(state.failure);
 }
 
-// Answers as soon as the program responds. The rest of its run, if any, goes on after that.
+const log = (error) => console.error(`rattle-cloudflare: ${error?.message ?? error}`);
+
+// Runs the program until it answers or ends, and gives its error, if any. After an answer, the rest of its run goes on.
+async function start(module, state) {
+  const answered = new Promise((resolve) => { state.responded = resolve; });
+  let end;
+  const ended = new Promise((resolve) => { end = resolve; });
+  // Without this, Cloudflare cancels the event when the client leaves before the answer.
+  state.keep = () => state.context.waitUntil(ended);
+  const done = execute(module, state).then(() => null, (error) => error);
+  const early = await Promise.race([answered, done]);
+  // Once there is an answer, an error can only be logged. A body that was still being written then must not look complete.
+  const failed = () => (state.failure === undefined ? null : new Error(state.failure));
+  state.context.waitUntil(done.then(async (late) => {
+    const error = late ?? (state.response ? failed() : null);
+    if (error && error !== early) log(error);
+    end();
+    await state.writer?.abort(late ?? new Error('the program ended before the body did')).catch(() => {});
+  }));
+  return state.response ? null : early ?? failed();
+}
+
 async function respond(module, state) {
-  const log = (error) => console.error(`rattle-cloudflare: ${error?.message ?? error}`);
-  const responded = new Promise((resolve) => { state.responded = resolve; });
-  const done = run(module, state).then(() => null, (error) => error);
-  const error = await Promise.race([responded, done]);
-  // A body that the program was still writing when it failed must not look complete.
-  done.then((late) => state.writer?.abort(late ?? new Error('the program ended before the body did')).catch(() => {}));
-  if (state.response) {
-    state.context.waitUntil(done.then((late) => { if (late) log(late); }));
-    return state.response;
-  }
+  const error = await start(module, state);
+  if (state.response) return state.response;
   log(error ?? new Error('the program ended without a response'));
   return new Response('Internal Server Error', { status: 500 });
 }
+
+// A method that another Worker calls. An error is thrown on to the caller.
+async function callMethod(module, state) {
+  const error = await start(module, state);
+  if (error) throw error;
+  return state.response ?? state.output;
+}
+
+// The program knows its methods, and JavaScript doesn't, so any name that the class itself lacks is a call of one.
+const withMethods = (self, call) => new Proxy(self, {
+  get(target, name, receiver) {
+    const isOwn = typeof name !== 'string' || ['then', 'fetch', 'connect'].includes(name) || name in Object.getPrototypeOf(target);
+    return isOwn ? Reflect.get(target, name, receiver) : (...values) => call(name, values);
+  },
+});
 
 function messageBody(body) {
   if (typeof body === 'string') return body;
@@ -709,34 +808,64 @@ export const createWorkflow = ({ WorkflowEntrypoint, NonRetryableError }, module
   }
 };
 
+// Where an instance keeps what its handlers need: under a name that no caller can ask for.
+const STATE = Symbol('state');
+
+/** The class of an entrypoint, whose methods the program has under this name. The default one has the other handlers too. */
+export const createEntrypoint = (module, name) => {
+  const Entrypoint = class extends WorkerEntrypoint {
+    constructor(context, env) {
+      super(context, env);
+      this[STATE] = { env, context };
+      return withMethods(this, (method, values) => {
+        const state = { env, context };
+        const packed = pack(state, values);
+        state.event = async () => ['rpc', name, method, plain(context.props ?? null), ...packed];
+        return callMethod(module, state);
+      });
+    }
+  };
+  if (name !== 'default') return Entrypoint;
+  const worker = createWorker(module);
+  for (const [event, handler] of Object.entries(worker)) {
+    Entrypoint.prototype[event] = function (value) { return handler(value, this[STATE].env, this[STATE].context); };
+  }
+  return Entrypoint;
+};
+
 /** The class of a Durable Object, whose handlers the program has under this name. */
-export const createObject = (module, name) => class {
+export const createObject = (module, name) => class extends DurableObject {
   constructor(context, env) {
+    super(context, env);
     const { id, storage } = context;
-    this.state = (event) =>
+    this[STATE] = (event) =>
       ({ env, context, storage, event: async () => ['object', name, id.name ?? id.toString(), ...await event()] });
+    return withMethods(this, (method, values) => {
+      const state = this[STATE](async () => ['rpc', method, 'null', ...packed]), packed = pack(state, values);
+      return callMethod(module, state);
+    });
   }
 
   fetch(request) {
-    return respond(module, this.state(async () => ['fetch', ...await incoming(request)]));
+    return respond(module, this[STATE](async () => ['fetch', ...await incoming(request)]));
   }
 
   alarm() {
-    return run(module, this.state(async () => ['alarm']));
+    return run(module, this[STATE](async () => ['alarm']));
   }
 
   webSocketMessage(socket, data) {
     const type = typeof data === 'string' ? 'text' : 'bytes';
-    return run(module, this.state(async () => ['message', kept(socket).id, type, messageBody(data)]));
+    return run(module, this[STATE](async () => ['message', kept(socket).id, type, messageBody(data)]));
   }
 
   async webSocketClose(socket, code, reason) {
-    await run(module, this.state(async () => ['close', kept(socket).id, String(code), reason]));
+    await run(module, this[STATE](async () => ['close', kept(socket).id, String(code), reason]));
     // Older compatibility dates leave it to us to answer the other side's close. A code such as 1006 can't be sent.
     try { socket.close(code, reason); } catch { socket.close(); }
   }
 
   webSocketError(socket) {
-    return run(module, this.state(async () => ['close', kept(socket).id, '1006', 'the connection failed']));
+    return run(module, this[STATE](async () => ['close', kept(socket).id, '1006', 'the connection failed']));
   }
 };

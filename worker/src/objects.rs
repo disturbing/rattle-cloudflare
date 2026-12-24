@@ -1,8 +1,10 @@
 //! Durable Objects: calling one, and being one.
 
-use crate::bindings::Binding;
+use crate::bindings::{Binding, Call};
+use crate::json::Json;
 use crate::d1::{self, Rows, Value};
 use crate::events::respond;
+use crate::rpc::{self, ObjectMethod};
 use crate::sockets::{self, Handlers, Socket};
 use crate::{Error, Fields, Request, Response, push_request, request, response, text, wire};
 
@@ -21,6 +23,11 @@ impl DurableObjects {
         let mut fields = vec![self.binding.as_bytes(), name.as_bytes()];
         push_request(&mut fields, request);
         response(wire::call(13, &fields[..])?)
+    }
+
+    /// Calls a method of the object of this name.
+    pub fn call(&self, name: &str, method: &str, arguments: Vec<Json>) -> Call {
+        Binding::object(&self.binding, name).call(method, arguments)
     }
 }
 
@@ -109,10 +116,13 @@ impl ObjectContext {
     }
 }
 
-pub(crate) fn run(classes: &Vec<Class>, mut event: Fields) -> Result<(), Error> {
+pub(crate) fn run(classes: &Vec<Class>, methods: &Vec<ObjectMethod>, mut event: Fields) -> Result<(), Error> {
     let class = text(event.next());
     let context = ObjectContext { name: text(event.next()) };
     let kind = text(event.next());
+    if kind == "rpc" {
+        return rpc::run_object(methods, &class, &context, event);
+    }
     for candidate in classes.iter() {
         if candidate.name == class {
             if kind == "alarm" {

@@ -7,6 +7,7 @@
   "observability": { "enabled": true },
   // Compiles src/main.rs. `wrangler dev` does it again after every change in src.
   // For a Durable Object or a Workflow, add its class here too: `--object Room` or `--workflow Order`.
+  // For methods that other Workers call, add `--entrypoint default`, or the entrypoint's name.
   "build": { "command": "node node_modules/rattle-cloudflare/bin/rattle-cloudflare.mjs build src/main.rs --out build", "watch_dir": "src" }
 
   // What the Worker can use. Add a comma above, and take what you need. `wrangler dev` keeps its own local data for all but AI.

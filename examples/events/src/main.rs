@@ -90,6 +90,7 @@ fn consume(batch: Batch) -> Result<(), Error> {
     for message in batch.messages.iter() {
         match String::from_utf8_lossy(&message.body[..]).into_owned().as_str() {
             "later" if message.attempts == 1 => message.retry(0)?,
+            "done" => message.ack()?,
             "bad" => return Err(Error(String::from("a bad message"))),
             body => Kv::new("SEEN").put(&format!("job:{body}"), message.attempts.to_string().as_bytes())?,
         }

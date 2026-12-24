@@ -83,6 +83,46 @@ fn main() {
 There are also `.workflow("Order", order)`, `.email(receive)`, `.tail(watch)`, `.websocket(..)` for a Durable Object, and
 `.fetch_streamed(handle)`, which gives a request's body in parts.
 
+## Methods for other Workers (RPC)
+
+```rust
+fn main() {
+    Worker::new()
+        .fetch(handle)
+        .method("default", "add", add)                    // env.MATHS.add(1, 2) in JavaScript
+        .method("Admin", "whoami", whoami)                // for bindings with "entrypoint": "Admin"
+        .object("Counter", count, ring)
+        .object_method("Counter", "increment", increment) // on a Durable Object
+        .run();
+}
+
+fn add(arguments: Arguments) -> Result<Answer, Error> {
+    Ok(Answer::Json(Json::int(arguments.int(0)? + arguments.int(1)?)))
+}
+```
+
+A method takes JSON, bytes, dates and streams, and gives JSON, bytes, a stream or a response. An error reaches the caller as its
+message. `arguments.props` is what the caller's binding was configured with, so a method can trust it. Build with `--entrypoint default
+--entrypoint Admin --object Counter`. From Rattle, call a method with `Binding::new("MATHS").call("add", vec![..]).json()?`, or on an
+object with `DurableObjects::new("COUNTERS").call("name", "increment", vec![..]).json()?`. [`examples/rpc`](examples/rpc/src/main.rs) has all of it.
+
+Functions and objects with methods of their own (`RpcTarget`) can't be passed either way, and bytes inside a JSON result become lists of numbers.
+
+## Work after the answer (`waitUntil`)
+
+```rust
+wait_until(log_visit, path.as_bytes().to_vec());   // anywhere: a request, a method, a cron, a helper
+Response::text(202, "accepted").then(send_mail, body)
+```
+
+- Nobody waits for this work, and an error in it is logged without changing the answer. The jobs run one after another, whatever fails before.
+  After a panic, though, nothing more of the event runs.
+- From the call of `wait_until` on, the event goes on even if the client leaves. Without it, Cloudflare cancels a request whose client left,
+  between any two calls: put writes that belong together after a `wait_until`, or in it. `.then` starts to count at the response.
+- Cloudflare stops the work 30 seconds after the response, or after the client left. Send what is longer, or must not be lost, to a `Queue`.
+
+## Names for the build
+
 Name the class of each Durable Object and Workflow to the build as well, with `--object Counter` and `--workflow Order`. Every event starts from the same clean state, so what an
 object has to remember goes in its storage. [`examples/events`](examples/events/src/main.rs) has all of these, and
 [`examples/chat`](examples/chat/src/main.rs) has WebSockets, and [`examples/platform`](examples/platform/src/main.rs) has the rest.
@@ -93,6 +133,7 @@ object has to remember goes in its storage. [`examples/events`](examples/events/
 |---|---|---|
 | KV, R2, D1, queues, Durable Objects, service bindings, variables, secrets | `Kv`, `R2`, `D1`, `Queue`, `DurableObjects`, `Service`, `variable` | in workerd |
 | Workflows | `Workflows` starts and asks; `Steps` does steps, retries, sleeps, waits for events | in workerd |
+| Methods of other Workers and of Durable Objects, and serving them (RPC) | `Binding`, `DurableObjects::call`, `Worker::method`, `Worker::object_method` | in workerd |
 | Workers AI, AI Gateway | `Ai`: `run`, `run_streamed`, `gateway` | against a stand-in, and by hand on Cloudflare |
 | Vectorize, Images | `Binding` | by hand on Cloudflare: upsert, query and get; size and format, and making one smaller |
 | Cache, rate limits, static assets | `Cache`, `RateLimit`, `Service` | in workerd; assets against a stand-in |
@@ -125,8 +166,8 @@ It can't pass a function, so an API that takes a callback needs support of its o
 
 ## Status
 
-- **Not yet:** methods that other Workers call by RPC (calling theirs works), Worker Loaders, Containers, HTMLRewriter, Workflow
-  rollbacks, streamed R2 objects, `connect` and streaming tail handlers.
+- **Not yet:** functions and `RpcTarget`s over RPC, Worker Loaders, Containers, HTMLRewriter, Workflow
+  rollbacks, `request.cf`, `redirect: "manual"`, `passThroughOnException`, streamed R2 objects, `connect` and streaming tail handlers.
 - **Never, as Workers lack them:** threads and raw system sockets.
 - **D1 numbers** pass through JavaScript: an integer beyond 2^53 is refused, and a whole `REAL` such as 2.0 comes back as an integer.
 - **Memory:** an isolate has 128 MB for all its requests. Each running request's instance has a stack of 1 MiB (`--stack-size`) and a heap.

@@ -38,6 +38,12 @@ pub struct Message {
 }
 
 impl Message {
+    /// Says that this message is done, so that it isn't sent again if a later one fails the batch.
+    pub fn ack(&self) -> Result<(), Error> {
+        wire::call(50, &[self.index.to_string().as_bytes()])?;
+        Ok(())
+    }
+
     /// Asks for this message again, after at least so many seconds.
     pub fn retry(&self, seconds: u32) -> Result<(), Error> {
         wire::call(20, &[self.index.to_string().as_bytes(), seconds.to_string().as_bytes()])?;
