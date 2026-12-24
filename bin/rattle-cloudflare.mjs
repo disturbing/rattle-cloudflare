@@ -53,8 +53,9 @@ function refuse(message) {
 function compile(program, parameters) {
   const { status, signal, stderr, error } = spawnSync(program, parameters, { stdio: ['ignore', 'inherit', 'pipe'], encoding: 'utf8', maxBuffer: 1 << 28 });
   if (error) refuse(`rattle-cloudflare: can't run ${program}: ${error.message}\n`);
-  // In the container the program is in /app.
-  if (status !== 0) refuse(stderr.replaceAll('--> /app/', () => `--> ${join(relative(process.cwd(), dirname(root)), '/')}`) || `rattle-cloudflare: the compiler ended with ${signal ?? status}\n`);
+  // Paths as seen from here. In the container the program is in /app.
+  const source = native ? join(dirname(root), '/') : '/app/';
+  if (status !== 0) refuse(stderr.replaceAll(`--> ${source}`, () => `--> ${join(relative(process.cwd(), dirname(root)), '/')}`) || `rattle-cloudflare: the compiler ended with ${signal ?? status}\n`);
   process.stderr.write(stderr);
 }
 
