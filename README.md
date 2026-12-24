@@ -93,14 +93,15 @@ object has to remember goes in its storage. [`examples/events`](examples/events/
 |---|---|---|
 | KV, R2, D1, queues, Durable Objects, service bindings, variables, secrets | `Kv`, `R2`, `D1`, `Queue`, `DurableObjects`, `Service`, `variable` | in workerd |
 | Workflows | `Workflows` starts and asks; `Steps` does steps, retries, sleeps, waits for events | in workerd |
-| Workers AI, AI Gateway | `Ai`: `run`, `run_streamed`, `gateway` | against a stand-in |
+| Workers AI, AI Gateway | `Ai`: `run`, `run_streamed`, `gateway` | against a stand-in, and by hand on Cloudflare |
+| Vectorize, Images | `Binding` | by hand on Cloudflare: upsert, query and get; size and format, and making one smaller |
 | Cache, rate limits, static assets | `Cache`, `RateLimit`, `Service` | in workerd; assets against a stand-in |
 | Workers for Platforms | `Dispatch` | against a stand-in |
 | TCP, WebSockets to and from other servers | `Tcp`, `WebSocket` | in workerd |
 | Analytics Engine, version metadata | `Binding` | in workerd |
 | Hyperdrive | `Tcp::hyperdrive`: a connection only, as there is no Postgres or MySQL client yet | no |
 | mTLS certificates, VPC services | `Service`, as they have only `fetch` | no |
-| Vectorize, AI Search, Images, Stream, Browser, email sending, Pipelines, K2, Secrets Store, Flagship, and others | `Binding`, by the names in Cloudflare's documentation | no |
+| AI Search, Stream, Browser, email sending, Pipelines, K2, Secrets Store, Flagship, and others | `Binding`, by the names in Cloudflare's documentation | no |
 
 `Binding` calls any method that takes and gives JSON, bytes, streams or responses:
 
