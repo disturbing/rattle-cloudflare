@@ -24,6 +24,7 @@ Write ordinary Rust: traits, generics, closures, iterators, `?`, `format!`, `der
 
 - There are no crates: no `serde`, `tokio`, `worker` from crates.io or `wasm-bindgen`. Here `worker` is another library, with the names below.
 - Calls block: write `kv.get("k")?`, with no `async` or `.await`. Other requests run meanwhile. Use `fetch_all` for requests at the same time.
+- Name files `.rs`, not `.rt`: the build checks no proofs, and only `.rs` code panics on a wrong index or an overflow.
 - No threads and no files. `println!` and `eprintln!` go to the log, which `npm run dev` shows.
 - Every event starts from a clean state. A `static` or a global keeps nothing, so store what has to last.
 - `&vec[..]` gives the bytes of a `Vec<u8>`. A `worker::Error` is a message: `Error(String::from("why"))`, and `error.0` reads it.
