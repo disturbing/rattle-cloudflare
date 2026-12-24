@@ -35,7 +35,7 @@ On x86-64 Linux with AVX2 the compiler runs directly. Elsewhere it runs in Docke
 
 ```sh
 npm install
-npm test                # builds examples/kv-json and tests it in workerd
+npm test                # builds the examples and tests them in workerd
 npm run dev             # wrangler dev
 npm run deploy:check    # wrangler deploy --dry-run
 ```
@@ -57,9 +57,10 @@ build itself, through its `build.command`.
 
 ## Status
 
-- **Works:** the request and response, KV `get`/`put`/`delete`, `fetch`, logs, the clock, random bytes.
-- **Not yet:** D1, R2, Durable Objects, queues, secrets and variables, streaming bodies, calls in parallel, `scheduled` events.
+- **Works:** the request and response, variables and secrets, KV and R2 `get`/`put`/`delete`, D1 queries, `fetch`, logs, the clock, random bytes.
+- **Not yet:** Durable Objects, queues, D1 batches, R2 lists and ranges, streaming bodies, calls in parallel, `scheduled` events.
 - **Never, as Workers lack them:** threads and raw system sockets.
+- **D1 numbers** pass through JavaScript: an integer beyond 2^53 is refused, and a whole `REAL` such as 2.0 comes back as an integer.
 - **Memory:** an isolate has 128 MB for all its requests. Each request's instance has a stack of 1 MiB (`--stack-size`) and a heap.
 - **Not proved.** The backend is an interim, unproved one (rattle-wasm 0.1.0, by its own authors, Apache-2.0), and `wasm-opt` and
   the host are unproved too. The plan is a proved backend in `disturbing/rattle`.

@@ -12,10 +12,12 @@
     "rattle-cloudflare": "bin/rattle-cloudflare.mjs"
   },
   "scripts": {
-    "build:example": "node bin/rattle-cloudflare.mjs build examples/kv-json/src/main.rs --out examples/kv-json/build",
-    "test": "npm run build:example && node --test test/*.test.mjs",
+    "build:kv-json": "node bin/rattle-cloudflare.mjs build examples/kv-json/src/main.rs --out examples/kv-json/build",
+    "build:storage": "node bin/rattle-cloudflare.mjs build examples/storage/src/main.rs --out examples/storage/build",
+    "build:examples": "npm run build:kv-json && npm run build:storage",
+    "test": "npm run build:examples && node --test test/*.test.mjs",
     "dev": "wrangler dev --config examples/kv-json/wrangler.jsonc",
-    "deploy:check": "wrangler deploy --dry-run --config examples/kv-json/wrangler.jsonc"
+    "deploy:check": "wrangler deploy --dry-run --config examples/kv-json/wrangler.jsonc && wrangler deploy --dry-run --config examples/storage/wrangler.jsonc"
   },
   "dependencies": {
     "binaryen": "134.0.0"

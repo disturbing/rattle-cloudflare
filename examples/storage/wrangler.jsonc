@@ -1,0 +1,9 @@
+{
+  "name": "rattle-storage",
+  "main": "build/shim.mjs",
+  "compatibility_date": "2026-12-17",
+  "vars": { "GREETING": "hello" },
+  // Not real resources: `wrangler dev` keeps its own. Put yours here before a deploy.
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "rattle-storage-files" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "rattle-storage", "database_id": "00000000-0000-0000-0000-000000000000" }]
+}
