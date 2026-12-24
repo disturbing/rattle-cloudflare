@@ -1,5 +1,6 @@
 //! Durable Objects: calling one, and being one.
 
+use crate::bindings::Binding;
 use crate::d1::{self, Rows, Value};
 use crate::events::respond;
 use crate::sockets::{self, Handlers, Socket};
@@ -65,6 +66,26 @@ impl ObjectContext {
             fields.push(&value[..]);
         }
         d1::rows(wire::call(17, &fields[..])?.unwrap_or(Vec::new()))
+    }
+
+    /// When the alarm is set for, in milliseconds since 1970.
+    pub fn alarm(&self) -> Result<Option<u64>, Error> {
+        let time = Binding::storage().call("getAlarm", Vec::new()).json()?;
+        Ok(match time.as_i64() {
+            Some(time) => Some(time as u64),
+            None => None,
+        })
+    }
+
+    pub fn delete_alarm(&self) -> Result<(), Error> {
+        Binding::storage().call("deleteAlarm", Vec::new()).json()?;
+        Ok(())
+    }
+
+    /// Deletes everything that the object has stored.
+    pub fn delete_all(&self) -> Result<(), Error> {
+        Binding::storage().call("deleteAll", Vec::new()).json()?;
+        Ok(())
     }
 
     /// Takes the WebSocket that the request asks for, under a tag. Answer the request with `Response::websocket`.

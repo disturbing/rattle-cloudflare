@@ -1,0 +1,12 @@
+{
+  "name": "rattle-platform",
+  "main": "build/shim.mjs",
+  "compatibility_date": "2026-12-17",
+  // Not real resources: `wrangler dev` keeps its own. Put yours here before a deploy.
+  "kv_namespaces": [{ "binding": "SEEN", "id": "00000000000000000000000000000000" }],
+  "ai": { "binding": "AI" },
+  "workflows": [{ "binding": "ORDERS", "name": "rattle-orders", "class_name": "Order" }],
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 2, "period": 60 } }],
+  "analytics_engine_datasets": [{ "binding": "POINTS", "dataset": "rattle_points" }],
+  "version_metadata": { "binding": "VERSION" }
+}

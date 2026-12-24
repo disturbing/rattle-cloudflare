@@ -1,20 +1,28 @@
-//! Cloudflare Workers for Rattle: requests, cron events, queues, Durable Objects, variables, KV, R2, D1 and fetch.
+//! Cloudflare Workers for Rattle. The common bindings have types of their own, and `Binding` reaches every other one.
 //! Calls block; the host suspends the program while it waits. `runtime/host.mjs` has the format.
 
+mod bindings;
 mod d1;
 mod events;
+mod json;
 mod objects;
 mod queues;
 mod r2;
 mod sockets;
+mod streams;
 mod wire;
+mod workflows;
 
+pub use bindings::{Ai, Answer, Binding, Cache, Call, Dispatch, RateLimit, Workflows};
 pub use d1::{D1, Rows, Value};
-pub use events::{Scheduled, Worker, serve};
+pub use events::{Email, Scheduled, Worker, serve};
+pub use json::Json;
 pub use objects::{DurableObjects, ObjectContext};
 pub use queues::{Batch, Message, Queue};
 pub use r2::{Object, R2};
-pub use sockets::{Socket, SocketMessage};
+pub use sockets::{Socket, SocketMessage, WebSocket};
+pub use streams::{Body, Stream, StreamedResponse, Tcp, fetch_streamed};
+pub use workflows::{Retries, StepError, Steps, WorkflowEvent};
 
 /// Why the host refused a call, in its words.
 #[derive(Debug)]
@@ -56,6 +64,14 @@ pub struct Response {
     pub headers: Headers,
     pub body: Vec<u8>,
     after: Option<After>,
+    source: Source,
+}
+
+/// Where a response's body comes from.
+enum Source {
+    Bytes,
+    Stream(Stream),
+    Written(fn(&Body, Vec<u8>) -> Result<(), Error>, Vec<u8>),
 }
 
 /// Work for after the response, and what it is given.
@@ -67,7 +83,26 @@ struct After {
 impl Response {
     pub fn new(status: u16, content_type: &str, body: Vec<u8>) -> Response {
         let headers = vec![(String::from("content-type"), String::from(content_type))];
-        Response { status, headers, body, after: None }
+        Response { status, headers, body, after: None, source: Source::Bytes }
+    }
+
+    /// Passes a stream on as the body, without the program reading it.
+    pub fn stream(status: u16, content_type: &str, stream: Stream) -> Response {
+        let mut response = Response::new(status, content_type, Vec::new());
+        response.source = Source::Stream(stream);
+        response
+    }
+
+    /// Writes the body in parts, which the client gets as they are written. After an error the client sees it as broken off.
+    pub fn written(
+        status: u16,
+        content_type: &str,
+        write: fn(&Body, Vec<u8>) -> Result<(), Error>,
+        argument: Vec<u8>,
+    ) -> Response {
+        let mut response = Response::new(status, content_type, Vec::new());
+        response.source = Source::Written(write, argument);
+        response
     }
 
     /// Runs this work once the response is sent, so that the client doesn't wait for it. An error in it is logged.
@@ -194,7 +229,7 @@ fn response(reply: Option<Vec<Vec<u8>>>) -> Result<Response, Error> {
         Err(_) => return Err(Error(String::from("a response without a status"))),
     };
     let body = reply.next().unwrap_or(Vec::new());
-    Ok(Response { status, headers: headers(reply), body, after: None })
+    Ok(Response { status, headers: headers(reply), body, after: None, source: Source::Bytes })
 }
 
 fn request(mut fields: Fields) -> Request {
