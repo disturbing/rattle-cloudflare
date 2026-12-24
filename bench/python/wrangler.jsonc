@@ -1,0 +1,7 @@
+{
+  "name": "rattle-trial-bench-python",
+  "main": "src/main.py",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["python_workers"],
+  "kv_namespaces": [{ "binding": "BENCH", "id": "00000000000000000000000000000000" }]
+}
