@@ -8,15 +8,20 @@ import { gunzipSync } from 'node:zlib';
 
 export const pins = JSON.parse(readFileSync(new URL('../toolchain.json', import.meta.url), 'utf8'));
 
+// The compiler is for x86-64 Linux and for Macs with Apple silicon. Elsewhere, the one for Linux runs in Docker.
+const system = process.env.RATTLE_CLOUDFLARE_DOCKER ? '' : `${process.platform}-${process.arch}`;
+export const native = system === 'linux-x64' || system === 'darwin-arm64';
+
 export async function toolchain() {
+  const isMac = system === 'darwin-arm64', { files } = isMac ? pins.mac : pins.linux;
   const root = process.env.RATTLE_CLOUDFLARE_CACHE ?? join(homedir(), '.cache', 'rattle-cloudflare');
-  const home = join(root, pins.id);
+  const home = join(root, isMac ? `${pins.id}-mac` : pins.id);
   if (existsSync(home)) return home;
   mkdirSync(root, { recursive: true });
   // Everything is made in a private folder and renamed at the end, so a cache is whole or absent.
   const work = mkdtempSync(join(root, 'partial-'));
   try {
-    await Promise.all(pins.files.map(async (file) => {
+    await Promise.all(files.map(async (file) => {
       console.error(`rattle-cloudflare: downloading ${file.url}`);
       const reply = await fetch(file.url);
       if (!reply.ok) throw new Error(`${file.url}: HTTP ${reply.status}`);
@@ -29,7 +34,7 @@ export async function toolchain() {
       } else {
         const folder = join(work, file.untar);
         mkdirSync(folder);
-        execFileSync('tar', ['-xzf', '-', '--strip-components=1', '-C', folder], { input: bytes });
+        execFileSync('tar', ['-xzf', '-', `--strip-components=${file.strip ?? 1}`, '-C', folder], { input: bytes });
       }
     }));
     try {

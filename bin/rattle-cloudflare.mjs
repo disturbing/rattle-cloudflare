@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { pins, toolchain } from './toolchain.mjs';
+import { native, pins, toolchain } from './toolchain.mjs';
 
 // Exports the module's mutable globals, so that the host can put a finished instance back as it was when new, and reuse it.
 // That needs memory and globals to be all that a program can change, so a module that changes more is left as it is.
@@ -110,21 +110,30 @@ const out = resolve(values.out);
 mkdirSync(out, { recursive: true });
 const home = await toolchain();
 
-// The compiler is an x86-64 Linux program. Elsewhere it runs in a container that has no network.
-const native = process.platform === 'linux' && process.arch === 'x64' && !process.env.RATTLE_CLOUDFLARE_DOCKER;
 const stack = values['stack-size'];
 // The worker crate is compiled once for each version of its source and of the way it is compiled.
 const version = createHash('sha256').update(readFileSync(join(here, 'bin/compile.sh')));
 for (const name of readdirSync(join(here, 'worker/src')).sort()) version.update(`\n${name}\n`).update(readFileSync(join(here, 'worker/src', name)));
-const compiled = `${home}-worker`, crate = version.digest('hex').slice(0, 32);
-mkdirSync(compiled, { recursive: true });
+const crates = `${home}-worker`, crate = join(crates, version.digest('hex').slice(0, 32));
+mkdirSync(crates, { recursive: true });
+// It is made in a private folder and renamed at the end, so it is whole or absent.
+const isNew = !existsSync(crate), compiled = isNew ? mkdtempSync(join(crates, 'partial-')) : crate;
+if (isNew) process.on('exit', () => rmSync(compiled, { recursive: true, force: true }));
 if (native) {
-  compile(join(here, 'bin/compile.sh'), [home, join(here, 'worker/src/lib.rs'), root, out, stack, join(compiled, crate)]);
+  compile(join(here, 'bin/compile.sh'), [home, join(here, 'worker/src/lib.rs'), root, out, stack, compiled]);
 } else {
+  // The container has no network.
   compile('docker', ['run', '--rm', '--platform', 'linux/amd64', '--network', 'none',
     '-v', `${home}:/toolchain:ro`, '-v', `${here}/bin:/tool:ro`, '-v', `${here}/worker:/worker:ro`,
-    '-v', `${dirname(root)}:/app:ro`, '-v', `${compiled}:/compiled`, '-v', `${out}:/out`, pins.image,
-    'bash', '/tool/compile.sh', '/toolchain', '/worker/src/lib.rs', `/app/${basename(root)}`, '/out', stack, `/compiled/${crate}`]);
+    '-v', `${dirname(root)}:/app:ro`, '-v', `${compiled}:/compiled`, '-v', `${out}:/out`, pins.linux.image,
+    'bash', '/tool/compile.sh', '/toolchain', '/worker/src/lib.rs', `/app/${basename(root)}`, '/out', stack, '/compiled']);
+}
+if (isNew) {
+  try {
+    renameSync(compiled, crate);
+  } catch (error) {
+    if (!existsSync(crate)) throw error; // Another build finished first.
+  }
 }
 
 const raw = join(out, 'raw.wasm'), final = join(out, 'app.wasm');
