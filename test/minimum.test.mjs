@@ -1,0 +1,49 @@
+// Runs the built example in the oldest workerd that we say works, without Miniflare, which needs a newer one.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { test } from 'node:test';
+
+const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const manifest = JSON.parse(read('../package.json'));
+const minimum = manifest.peerDependencies.workerd.replace('>=', '');
+
+test('every place that states the minimum workerd agrees', () => {
+  assert.equal(manifest.devDependencies['workerd-minimum'], `npm:workerd@${minimum}`);
+  assert.ok(read('../runtime/host.mjs').includes(`MINIMUM_WORKERD = '${minimum}'`));
+  assert.ok(read('../README.md').includes(`**${minimum}**`));
+});
+
+test('the minimum workerd serves a request that suspends', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'rattle-cloudflare-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const modules = ['shim.mjs', 'host.mjs', 'app.wasm'];
+  for (const name of modules) copyFileSync(new URL(`../examples/kv-json/build/${name}`, import.meta.url), join(folder, name));
+  const list = modules.map((name) => `(name = "${name}", ${name.endsWith('.wasm') ? 'wasm' : 'esModule'} = embed "${name}")`);
+  writeFileSync(join(folder, 'config.capnp'), `using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+  services = [(name = "main", worker = (modules = [${list.join(', ')}], compatibilityDate = "2025-05-21"))],
+  sockets = [(name = "http", address = "127.0.0.1:0", http = (), service = "main")]);
+`);
+  // The package's own launcher picks this machine's binary.
+  const { default: binary } = createRequire(import.meta.url)('workerd-minimum');
+  const server = spawn(binary, ['serve', join(folder, 'config.capnp'), '--control-fd=3'],
+    { stdio: ['ignore', 'inherit', 'inherit', 'pipe'] });
+  t.after(async () => { if (server.exitCode === null && server.kill()) await once(server, 'exit'); });
+  // workerd says on descriptor 3 which port it was given, once it listens.
+  const port = await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.once('exit', (code) => reject(new Error(`workerd ended with ${code}`)));
+    createInterface({ input: server.stdio[3] }).on('line', (line) => {
+      const message = JSON.parse(line);
+      if (message.event === 'listen') resolve(message.port);
+    });
+  });
+  const reply = await fetch(`http://127.0.0.1:${port}/nowhere`);
+  assert.deepEqual([reply.status, await reply.json()], [404, { error: 'no such page' }]);
+});

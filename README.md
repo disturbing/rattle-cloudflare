@@ -22,7 +22,16 @@ fn handle(request: Request) -> Response {
 
 ## Try it
 
-Needs Node 22 or later. On x86-64 Linux with AVX2 the compiler runs directly. Elsewhere it runs in Docker for now.
+| Needs | Minimum | Tested with |
+|---|---|---|
+| **workerd** | **1.20250521.0** (21 May 2025), the first with JSPI | 1.20250521.0 and 1.20261217.1 |
+| `compatibility_date` | `2025-05-21`, so that an older workerd refuses to start | `2026-12-17` |
+| Wrangler | any with that workerd or a later one | 4.177.0 |
+| Node, for building | 22.19.0, as Wrangler | 22.19.0 and 26 |
+
+Workers deployed to Cloudflare always run on a new enough workerd. The minimum matters for local and self-hosted ones.
+
+On x86-64 Linux with AVX2 the compiler runs directly. Elsewhere it runs in Docker for now.
 
 ```sh
 npm install

@@ -7,6 +7,13 @@
 //   reply: u32 size of what follows, u8 status (0 ok, 1 absent, 2 error with a message), fields
 //   field: u32 size, bytes.  Integers are little-endian.
 
+// JSPI came with this release. Cloudflare's own servers are always newer; an old local install may not be.
+// package.json and the README state it too, and test/minimum.test.mjs runs exactly this one.
+export const MINIMUM_WORKERD = '1.20250521.0';
+if (typeof WebAssembly.Suspending !== 'function') {
+  throw new Error(`rattle-cloudflare needs workerd ${MINIMUM_WORKERD} or later: this one has no WebAssembly.Suspending (JSPI)`);
+}
+
 const CHANNEL = 3;
 const ENOSYS = 38n, EBADF = 9n;
 const MOST_CALL_BYTES = 32 * 1024 * 1024;

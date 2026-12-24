@@ -5,14 +5,28 @@
   "description": "Write Cloudflare Workers in Rattle. Unofficial.",
   "license": "Apache-2.0",
   "type": "module",
-  "engines": { "node": ">=22" },
-  "bin": { "rattle-cloudflare": "bin/rattle-cloudflare.mjs" },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "bin": {
+    "rattle-cloudflare": "bin/rattle-cloudflare.mjs"
+  },
   "scripts": {
     "build:example": "node bin/rattle-cloudflare.mjs build examples/kv-json/src/main.rs --out examples/kv-json/build",
     "test": "npm run build:example && node --test test/*.test.mjs",
     "dev": "wrangler dev --config examples/kv-json/wrangler.jsonc",
     "deploy:check": "wrangler deploy --dry-run --config examples/kv-json/wrangler.jsonc"
   },
-  "dependencies": { "binaryen": "134.0.0" },
-  "devDependencies": { "miniflare": "5.20261217.1", "wrangler": "4.177.0" }
+  "dependencies": {
+    "binaryen": "134.0.0"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261217.1",
+    "workerd": "1.20261217.1",
+    "workerd-minimum": "npm:workerd@1.20250521.0",
+    "wrangler": "4.177.0"
+  },
+  "peerDependencies": {
+    "workerd": ">=1.20250521.0"
+  }
 }

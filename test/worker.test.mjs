@@ -16,7 +16,7 @@ before(async () => {
       { type: 'ESModule', path: `${build}host.mjs` },
       { type: 'CompiledWasm', path: `${build}app.wasm` },
     ],
-    compatibilityDate: '2026-12-01',
+    compatibilityDate: '2026-12-17',
     kvNamespaces: ['USERS'],
     outboundService: (request) => new Response(`from ${request.url}`, { status: 203, headers: { 'x-upstream': 'yes' } }),
   }));
