@@ -133,7 +133,7 @@ object has to remember goes in its storage. [`examples/events`](examples/events/
 |---|---|---|
 | KV, R2, D1, queues, Durable Objects, service bindings, variables, secrets | `Kv`, `R2`, `D1`, `Queue`, `DurableObjects`, `Service`, `variable` | in workerd |
 | Workflows | `Workflows` starts and asks; `Steps` does steps, retries, sleeps, waits for events | in workerd |
-| Methods of other Workers and of Durable Objects, and serving them (RPC) | `Binding`, `DurableObjects::call`, `Worker::method`, `Worker::object_method` | in workerd |
+| Methods of other Workers and of Durable Objects, and serving them (RPC) | `Binding`, `DurableObjects::call`, `Worker::method`, `Worker::object_method` | in workerd, and by hand on Cloudflare |
 | Workers AI, AI Gateway | `Ai`: `run`, `run_streamed`, `gateway` | against a stand-in, and by hand on Cloudflare |
 | Vectorize, Images | `Binding` | by hand on Cloudflare: upsert, query and get; size and format, and making one smaller |
 | Cache, rate limits, static assets | `Cache`, `RateLimit`, `Service` | in workerd; assets against a stand-in |
