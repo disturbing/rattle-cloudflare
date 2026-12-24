@@ -1,9 +1,9 @@
 // Runs the bundles on Cloudflare, whose own figures say how much CPU time each request took. It has three steps:
 //   node bench/live.mjs deploy    makes five Workers and a KV namespace, named rattle-trial-bench-*, and checks their answers
-//   node bench/live.mjs load      sends each kind of request in a minute of its own, and prints the GraphQL query for the figures
+//   node bench/live.mjs load      sends the requests, and writes the CPU time of each, from Wrangler's log, to results/live.json
 //   node bench/live.mjs delete    deletes all of it
 // Wrangler has to be logged in. Set CLOUDFLARE_ACCOUNT_ID if you have several accounts.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -55,27 +55,68 @@ async function deploy() {
   console.log(JSON.stringify(made.workers, null, 1));
 }
 
+// Wrangler's log has the CPU time of each request, in whole milliseconds.
+async function listen(name, seen) {
+  const tail = spawn(join(here, '../node_modules/.bin/wrangler'), ['tail', script(name), '--format', 'json'], {
+    cwd: join(here, name), detached: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' },
+  });
+  let rest = '';
+  tail.stdout.setEncoding('utf8').on('data', (part) => {
+    rest += part;
+    // Each event is an object over many lines, which ends with a brace of its own.
+    for (let end; (end = rest.indexOf('\n}\n')) >= 0; rest = rest.slice(end + 3)) {
+      const { cpuTime, outcome, event } = JSON.parse(rest.slice(rest.indexOf('{'), end + 2)), { pathname } = new URL(event.request.url);
+      if (pathname === '/ready') seen.ready = true;
+      else (seen[pathname.slice(1)] ??= []).push(outcome === 'ok' ? cpuTime : outcome);
+    }
+  });
+  return () => { try { process.kill(-tail.pid, 'SIGKILL'); } catch { /* It has ended already. */ } };
+}
+
 async function load() {
-  const made = JSON.parse(readFileSync(notes, 'utf8')), minutes = {};
-  await check('javascript', ({ path, body }) => fetch(made.workers.javascript.url + path, { method: body ? 'POST' : 'GET', body }));
-  for (const [workload, { path, body, answer }] of Object.entries(workloads)) {
-    const starts = Math.ceil((Date.now() + 5000) / 60_000) * 60_000;
-    minutes[workload] = new Date(starts).toISOString().replace('.000', '');
-    await wait(starts + 2000 - Date.now());
-    const until = starts + 45_000, sent = {};
-    await Promise.all(languages.flatMap((name) => Array.from({ length: 6 }, async () => {
-      sent[name] ??= 0;
-      while (sent[name] < 600 && Date.now() < until) {
-        sent[name]++;
-        const reply = await fetch(made.workers[name].url + path, { method: body ? 'POST' : 'GET', body });
-        const text = await reply.text();
-        if (reply.status !== 200 || (workload !== 'json' && text !== answer)) throw new Error(`${name} ${workload}: ${reply.status} ${text.slice(0, 200)}`);
+  const made = JSON.parse(readFileSync(notes, 'utf8')), seen = Object.fromEntries(languages.map((name) => [name, {}]));
+  const ask = async (name, { path, body }) => {
+    const reply = await fetch(made.workers[name].url + path, { method: body ? 'POST' : 'GET', body });
+    return { status: reply.status, text: await reply.text() };
+  };
+  const stops = [];
+  try {
+    for (const name of languages) stops.push(await listen(name, seen[name]));
+    // The log starts some seconds later, so ask until it shows something.
+    await Promise.all(languages.map(async (name) => {
+      for (let left = 60; !seen[name].ready; left--) {
+        if (left === 0) throw new Error(`no log from ${name}`);
+        await ask(name, { path: '/ready' });
+        await wait(1000);
       }
-    })));
-    console.log(workload, minutes[workload], JSON.stringify(sent));
+    }));
+    await check('javascript', ({ path, body }) => fetch(made.workers.javascript.url + path, { method: body ? 'POST' : 'GET', body }));
+    for (const [workload, wanted] of Object.entries(workloads)) {
+      const until = Date.now() + 20_000;
+      await Promise.all(languages.flatMap((name) => {
+        let left = 200;
+        return Array.from({ length: 4 }, async () => {
+          while (left-- > 0 && Date.now() < until) {
+            const { status, text } = await ask(name, wanted);
+            if (status !== 200 || (workload !== 'json' && text !== wanted.answer)) throw new Error(`${name} ${workload}: ${status} ${text.slice(0, 200)}`);
+          }
+        });
+      }));
+    }
+    await wait(5000); // The last events are still on their way.
+  } finally {
+    for (const stop of stops) stop();
   }
-  const last = new Date(Date.parse(minutes.mandelbrot) + 60_000).toISOString().replace('.000', '');
-  console.log(`{viewer{accounts(filter:{accountTag:"YOUR_ACCOUNT_ID"}){workersInvocationsAdaptive(limit:200,filter:{scriptName_in:${JSON.stringify(languages.map(script))},datetime_geq:"${minutes.hello}",datetime_lt:"${last}"}){sum{requests errors} quantiles{cpuTimeP50 cpuTimeP90} dimensions{datetimeMinute scriptName}}}}}`);
+  const samples = Object.fromEntries(Object.keys(workloads).map((workload) => [workload, Object.fromEntries(languages.map((name) => [name, seen[name][workload] ?? []]))]));
+  writeFileSync(join(here, 'results/live.json'), `${JSON.stringify({
+    what: 'milliseconds of CPU time that Cloudflare recorded for each request, in whole numbers', date: new Date().toISOString().slice(0, 10),
+    workers: Object.fromEntries(languages.map((name) => [name, { gzip: made.workers[name].gzip, startup: made.workers[name].startup }])), samples,
+  }, (_, value) => (Array.isArray(value) ? value.join(' ') : value), 1)}\n`);
+  const at = (all, part) => all.toSorted((a, b) => a - b)[Math.min(all.length - 1, Math.floor(all.length * part))];
+  console.log('median, 90th percentile (requests seen)');
+  for (const name of languages) {
+    console.log(name, Object.keys(workloads).map((workload) => { const all = samples[workload][name]; return `${workload} ${at(all, 0.5)}, ${at(all, 0.9)} (${all.length})`; }).join(' | '));
+  }
 }
 
 async function remove() {
