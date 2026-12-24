@@ -21,6 +21,15 @@ impl Stream {
     }
 }
 
+impl Stream {
+    /// Says that the rest isn't wanted, which frees its connection: Cloudflare gives an event six at a time. Streams that are
+    /// neither passed on nor read to the end are cancelled when the event ends.
+    pub fn cancel(self) -> Result<(), Error> {
+        wire::call(51, &[self.id.as_bytes()])?;
+        Ok(())
+    }
+}
+
 /// A response's body, while the program writes it.
 pub struct Body {
     id: String,

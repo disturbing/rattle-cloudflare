@@ -5,9 +5,11 @@ mod bindings;
 mod d1;
 mod events;
 mod json;
+mod later;
 mod objects;
 mod queues;
 mod r2;
+mod rpc;
 mod sockets;
 mod streams;
 mod wire;
@@ -17,9 +19,11 @@ pub use bindings::{Ai, Answer, Binding, Cache, Call, Dispatch, RateLimit, Workfl
 pub use d1::{D1, Rows, Value};
 pub use events::{Email, Scheduled, Worker, serve};
 pub use json::Json;
+pub use later::wait_until;
 pub use objects::{DurableObjects, ObjectContext};
 pub use queues::{Batch, Message, Queue};
 pub use r2::{Object, R2};
+pub use rpc::Arguments;
 pub use sockets::{Socket, SocketMessage, WebSocket};
 pub use streams::{Body, Stream, StreamedResponse, Tcp, fetch_streamed};
 pub use workflows::{Retries, StepError, Steps, WorkflowEvent};
@@ -63,7 +67,7 @@ pub struct Response {
     pub status: u16,
     pub headers: Headers,
     pub body: Vec<u8>,
-    after: Option<After>,
+    after: Vec<later::Job>,
     source: Source,
 }
 
@@ -74,16 +78,10 @@ enum Source {
     Written(fn(&Body, Vec<u8>) -> Result<(), Error>, Vec<u8>),
 }
 
-/// Work for after the response, and what it is given.
-struct After {
-    work: fn(Vec<u8>) -> Result<(), Error>,
-    argument: Vec<u8>,
-}
-
 impl Response {
     pub fn new(status: u16, content_type: &str, body: Vec<u8>) -> Response {
         let headers = vec![(String::from("content-type"), String::from(content_type))];
-        Response { status, headers, body, after: None, source: Source::Bytes }
+        Response { status, headers, body, after: Vec::new(), source: Source::Bytes }
     }
 
     /// Passes a stream on as the body, without the program reading it.
@@ -106,9 +104,10 @@ impl Response {
         response
     }
 
-    /// Runs this work once the response is sent, so that the client doesn't wait for it. An error in it is logged.
+    /// Runs this work once the response is sent, so that the client doesn't wait for it, as `wait_until` does. It can be given
+    /// more than once.
     pub fn then(mut self, work: fn(Vec<u8>) -> Result<(), Error>, argument: Vec<u8>) -> Response {
-        self.after = Some(After { work, argument });
+        self.after.push(later::Job { work, argument });
         self
     }
 
@@ -230,7 +229,7 @@ fn response(reply: Option<Vec<Vec<u8>>>) -> Result<Response, Error> {
         Err(_) => return Err(Error(String::from("a response without a status"))),
     };
     let body = reply.next().unwrap_or(Vec::new());
-    Ok(Response { status, headers: headers(reply), body, after: None, source: Source::Bytes })
+    Ok(Response { status, headers: headers(reply), body, after: Vec::new(), source: Source::Bytes })
 }
 
 fn request(mut fields: Fields) -> Request {

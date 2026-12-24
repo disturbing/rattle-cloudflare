@@ -68,6 +68,36 @@ fn tick(event: Scheduled) -> Result<(), Error> {
 Others: `.queue`, `.email`, `.tail`, `.fetch_streamed`, `.object("Room", handler, alarm)`, `.websocket("Room", message, close)`,
 `.workflow("Order", handler)`.
 
+## After the answer
+
+`wait_until(work, bytes)` in any handler, or `.then(work, bytes)` on a response, runs `fn work(bytes: Vec<u8>) -> Result<(), Error>` once the
+answer is sent. Its errors are only logged.
+
+- If the client leaves, Cloudflare cancels the request between any two calls, unless `wait_until` was called before. So call it before writes
+  that must all happen.
+- It has 30 seconds. Use a `Queue` for longer work, and for work that must not be lost. A queue can deliver a message twice: call
+  `message.ack()?` once one is done, and make handling it twice harmless.
+- A stream that isn't read to the end or passed on keeps one of the event's six connections: call `stream.cancel()?`.
+
+## Methods for other Workers (RPC)
+
+`.method("default", "add", add)` is what JavaScript calls as `env.MATHS.add(1, 2)`; `.object_method("Room", "join", join)` is on a Durable Object
+that `.object` also names. The handlers:
+
+```rust
+fn add(arguments: Arguments) -> Result<Answer, Error> {
+    Ok(Answer::Json(Json::int(arguments.int(0)? + arguments.int(1)?)))
+}
+
+fn join(room: &ObjectContext, arguments: Arguments) -> Result<Answer, Error> {
+    room.put("last", arguments.text(0)?.as_bytes())?;
+    Ok(Answer::Json(Json::Null))
+}
+```
+
+Add `--entrypoint default` (or its name) to the build command. `arguments.props` comes from the caller's binding and can be trusted; the
+arguments can't. Functions can't be passed.
+
 ## Bindings
 
 Name the binding in `wrangler.jsonc`, and use that name in the code. `wrangler.jsonc` has an example of each common one.
@@ -75,7 +105,8 @@ Name the binding in `wrangler.jsonc`, and use that name in the code. `wrangler.j
 | What | In Rattle |
 |---|---|
 | KV, R2, D1, queues | `Kv`, `R2`, `D1` (`query`, `execute`, `batch`), `Queue` |
-| Durable Objects | `DurableObjects::new("ROOMS").fetch(name, &request)`; inside, `ObjectContext` |
+| Durable Objects | `DurableObjects::new("ROOMS")`: `.fetch(name, &request)`, `.call(name, method, vec![..]).json()?`; inside, `ObjectContext` |
+| Methods of another Worker | `Binding::new("MATHS").call("add", vec![..]).json()?` |
 | Variables and secrets | `variable("NAME")?` |
 | Workflows | `Workflows` starts them, `Steps` does the steps |
 | Workers AI | `Ai::new("AI").run(model, input, None)?` |

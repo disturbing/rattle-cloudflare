@@ -1,8 +1,11 @@
 //! What starts a program, and the handlers for it.
 
+use crate::bindings::Answer;
 use crate::objects::{self, Class, ObjectContext};
 use crate::json::Json;
+use crate::later;
 use crate::queues::{self, Batch};
+use crate::rpc::{self, Arguments, Method, ObjectMethod};
 use crate::sockets::{Handlers, Socket, SocketMessage};
 use crate::streams::{Body, Stream};
 use crate::workflows::{self, Steps, WorkflowEvent};
@@ -18,6 +21,8 @@ pub struct Worker {
     tail: Option<fn(Json) -> Result<(), Error>>,
     objects: Vec<Class>,
     workflows: Vec<workflows::Class>,
+    methods: Vec<Method>,
+    object_methods: Vec<ObjectMethod>,
 }
 
 /// An email that came in. `Binding::email()` can forward it, reply to it or reject it.
@@ -52,6 +57,8 @@ impl Worker {
             tail: None,
             objects: Vec::new(),
             workflows: Vec::new(),
+            methods: Vec::new(),
+            object_methods: Vec::new(),
         }
     }
 
@@ -121,7 +128,33 @@ impl Worker {
         self
     }
 
+    /// A method that Workers with a service binding to this one can call. The entrypoint is `default`, or the name that their
+    /// binding has as its `entrypoint`. Name it to the build too, with `--entrypoint`. An error reaches the caller as its message.
+    pub fn method(mut self, entrypoint: &str, name: &str, handler: fn(Arguments) -> Result<Answer, Error>) -> Worker {
+        self.methods.push(Method { class: String::from(entrypoint), name: String::from(name), handler });
+        self
+    }
+
+    /// A method of a Durable Object, for whoever has its binding. Name its class to the build too, with `--object`.
+    pub fn object_method(
+        mut self,
+        class: &str,
+        name: &str,
+        handler: fn(&ObjectContext, Arguments) -> Result<Answer, Error>,
+    ) -> Worker {
+        self.object_methods.push(ObjectMethod { class: String::from(class), name: String::from(name), handler });
+        self
+    }
+
     pub fn run(self) {
+        // An error is told at once, as a caller may wait for it. What comes after the answer can't change it.
+        if let Err(error) = self.handle() {
+            wire::call(22, &[error.0.as_bytes()]).expect("the host takes the error");
+        }
+        later::run();
+    }
+
+    fn handle(self) -> Result<(), Error> {
         let streamed: &[&[u8]] = &["streamed".as_bytes()];
         let event = wire::call(0, if self.fetch_streamed.is_some() { streamed } else { &[] }).expect("the host gives the event");
         let mut event = event.unwrap_or(Vec::new()).into_iter();
@@ -131,10 +164,10 @@ impl Worker {
                 let mut request = request(event);
                 let body = Stream::new(text(Some(request.body)));
                 request.body = Vec::new();
-                return finish(respond(handler(request, body)));
+                return respond(handler(request, body));
             }
         }
-        let result = match (kind.as_str(), self.fetch, self.scheduled, self.queue) {
+        match (kind.as_str(), self.fetch, self.scheduled, self.queue) {
             ("fetch", Some(handler), _, _) => {
                 respond(handler(request(event)))
             }
@@ -144,7 +177,8 @@ impl Worker {
                 handler(Scheduled { cron, time })
             }
             ("queue", _, _, Some(handler)) => handler(queues::batch(event)),
-            ("object", _, _, _) => objects::run(&self.objects, event),
+            ("object", _, _, _) => objects::run(&self.objects, &self.object_methods, event),
+            ("rpc", _, _, _) => rpc::run(&self.methods, event),
             ("workflow", _, _, _) => workflows::run(&self.workflows, event),
             ("email", _, _, _) if self.email.is_some() => {
                 let handler = self.email.expect("there is a handler");
@@ -158,14 +192,7 @@ impl Worker {
                 Err(error) => Err(error),
             },
             _ => Err(Error(format!("this Worker has no handler for the event {kind}"))),
-        };
-        finish(result);
-    }
-}
-
-fn finish(result: Result<(), Error>) {
-    if let Err(error) = result {
-        wire::call(22, &[error.0.as_bytes()]).expect("the host takes the error");
+        }
     }
 }
 
@@ -179,14 +206,15 @@ pub(crate) fn respond(response: Response) -> Result<(), Error> {
     let mut fields: Vec<&[u8]> = vec![status.as_bytes(), body];
     push_headers(&mut fields, &response.headers);
     wire::call(operation, &fields[..])?;
+    // Before the body is written, as that fails once the client is gone.
+    for job in response.after.into_iter() {
+        later::add(job);
+    }
     if let Source::Written(write, argument) = response.source {
         let body = Body::new();
         let written = write(&body, argument);
         body.end(&written)?;
         written?;
     }
-    match response.after {
-        Some(after) => (after.work)(after.argument),
-        None => Ok(()),
-    }
+    Ok(())
 }

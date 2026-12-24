@@ -96,6 +96,10 @@ test('takes messages, and retries only the one that it asks for', async () => {
 
 test('an error in the queue handler fails the batch', async () => {
   assert.notEqual((await main.queue('jobs', [message('bad')])).outcome, 'ok');
+  // What was done before it isn't sent again.
+  const result = await main.queue('jobs', [message('done'), message('bad')]);
+  assert.notEqual(result.outcome, 'ok');
+  assert.deepEqual(result.explicitAcks, ['id-done']);
 });
 
 test('takes a message that it sent to a queue', async () => {

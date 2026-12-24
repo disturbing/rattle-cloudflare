@@ -55,7 +55,7 @@ impl Socket {
 impl Response {
     /// The answer to a request whose WebSocket was accepted.
     pub fn websocket() -> Response {
-        Response { status: 101, headers: Vec::new(), body: Vec::new(), after: None, source: Source::Bytes }
+        Response { status: 101, headers: Vec::new(), body: Vec::new(), after: Vec::new(), source: Source::Bytes }
     }
 }
 

@@ -40,10 +40,21 @@ function refuse(message) {
     `const message = ${JSON.stringify(`This Worker doesn't compile:\n\n${message}`)};`,
     'const refuse = () => { throw new Error(message); };',
     "const fetch = () => new Response(message, { status: 500, headers: { 'content-type': 'text/plain; charset=utf-8' } });",
-    'export default { fetch, scheduled: refuse, queue: refuse, email: refuse };',
-    ...values.object.map((name) => `export class ${name} { fetch() { return fetch(); } alarm() { refuse(); } }`),
+    "import { DurableObject, WorkerEntrypoint, WorkflowEntrypoint } from 'cloudflare:workers';",
+    // Every method that another Worker may call gives the message too.
+    'const refusing = (Base) => class extends Base {',
+    '  constructor(context, env) {',
+    '    super(context, env);',
+    "    return new Proxy(this, { get: (target, name, self) => (typeof name !== 'string' || name === 'then' || name in target",
+    '      ? Reflect.get(target, name, self) : refuse) });',
+    '  }',
+    '  fetch() { return fetch(); }',
+    '};',
+    values.entrypoint.includes('default') ? 'export default refusing(WorkerEntrypoint);'
+      : 'export default { fetch, scheduled: refuse, queue: refuse, email: refuse };',
+    ...values.entrypoint.filter((name) => name !== 'default').map((name) => `export const ${name} = refusing(WorkerEntrypoint);`),
+    ...values.object.map((name) => `export const ${name} = refusing(DurableObject);`),
   ];
-  if (values.workflow.length > 0) lines.push("import { WorkflowEntrypoint } from 'cloudflare:workers';");
   lines.push(...values.workflow.map((name) => `export class ${name} extends WorkflowEntrypoint { run() { refuse(); } }`));
   writeFileSync(join(out, 'shim.mjs'), `${lines.join('\n')}\n`);
   process.exit(0);
@@ -89,6 +100,7 @@ const { values, positionals } = parseArgs({
     out: { type: 'string', default: 'build' },
     object: { type: 'string', multiple: true, default: [] },
     workflow: { type: 'string', multiple: true, default: [] },
+    entrypoint: { type: 'string', multiple: true, default: [] },
     'stack-size': { type: 'string', default: '1048576' },
     // `wrangler dev` builds after every change, where a short wait matters more than speed or size.
     optimize: { type: 'boolean', default: process.env.WRANGLER_COMMAND !== 'dev' },
@@ -102,7 +114,7 @@ if (positionals[0] !== 'build' || positionals.length > 2) {
   console.error(usage);
   process.exit(2);
 }
-for (const name of [...values.object, ...values.workflow]) {
+for (const name of [...values.object, ...values.workflow, ...values.entrypoint]) {
   if (!/^[A-Za-z_$][\w$]*$/.test(name)) throw new Error(`${name}: not the name of a class`);
 }
 const root = resolve(positionals[1] ?? 'src/main.rs');
@@ -156,10 +168,16 @@ if (!WebAssembly.validate(readFileSync(final))) throw new Error('the module that
 copyFileSync(join(here, 'runtime/host.mjs'), join(out, 'host.mjs'));
 // Cloudflare finds the class of a Durable Object or a Workflow among the exports of the Worker's main module.
 const exported = values.object.map((name) => `export const ${name} = createObject(program, '${name}');\n`);
+const entrypoints = values.entrypoint.filter((name) => name !== 'default');
+if (values.entrypoint.length > 0) exported.push("\nimport { createEntrypoint } from './host.mjs';\n");
+exported.push(...entrypoints.map((name) => `export const ${name} = createEntrypoint(program, '${name}');\n`));
 if (values.workflow.length > 0) {
   exported.push("\nimport { WorkflowEntrypoint } from 'cloudflare:workers';\nimport { NonRetryableError } from 'cloudflare:workflows';\n",
     "import { createWorkflow } from './host.mjs';\n",
     ...values.workflow.map((name) => `export const ${name} = createWorkflow({ WorkflowEntrypoint, NonRetryableError }, program, '${name}');\n`));
 }
-writeFileSync(join(out, 'shim.mjs'), readFileSync(join(here, 'runtime/shim.mjs'), 'utf8') + exported.join(''));
+let shim = readFileSync(join(here, 'runtime/shim.mjs'), 'utf8');
+// Only a class can have methods for other Workers.
+if (values.entrypoint.includes('default')) shim = shim.replace('createWorker(program)', "createEntrypoint(program, 'default')");
+writeFileSync(join(out, 'shim.mjs'), shim + exported.join(''));
 console.error(`rattle-cloudflare: ${final} (${statSync(final).size} bytes)`);
