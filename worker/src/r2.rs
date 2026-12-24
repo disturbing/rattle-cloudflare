@@ -1,6 +1,6 @@
 //! R2 buckets.
 
-use crate::{Error, text, wire};
+use crate::{Error, Keys, keys, text, wire};
 
 /// A bucket, by the name of its binding.
 pub struct R2 {
@@ -19,14 +19,18 @@ impl R2 {
     }
 
     pub fn get(&self, key: &str) -> Result<Option<Object>, Error> {
-        match wire::call(7, &[self.binding.as_bytes(), key.as_bytes()])? {
-            Some(fields) => {
-                let mut fields = fields.into_iter();
-                let body = fields.next().unwrap_or(Vec::new());
-                Ok(Some(Object { body, content_type: text(fields.next()) }))
-            }
-            None => Ok(None),
-        }
+        object(wire::call(7, &[self.binding.as_bytes(), key.as_bytes()])?)
+    }
+
+    /// Only this many bytes of the object, from this one on.
+    pub fn get_range(&self, key: &str, offset: u64, length: u64) -> Result<Option<Object>, Error> {
+        let (offset, length) = (offset.to_string(), length.to_string());
+        object(wire::call(7, &[self.binding.as_bytes(), key.as_bytes(), offset.as_bytes(), length.as_bytes()])?)
+    }
+
+    /// Some of the keys that start so. Give an empty cursor first, and then the last list's until that is empty.
+    pub fn list(&self, prefix: &str, cursor: &str) -> Result<Keys, Error> {
+        keys(wire::call(30, &[self.binding.as_bytes(), prefix.as_bytes(), cursor.as_bytes()])?)
     }
 
     /// An empty content type gives the object none.
@@ -39,4 +43,13 @@ impl R2 {
         wire::call(9, &[self.binding.as_bytes(), key.as_bytes()])?;
         Ok(())
     }
+}
+
+fn object(reply: Option<Vec<Vec<u8>>>) -> Result<Option<Object>, Error> {
+    let Some(fields) = reply else {
+        return Ok(None);
+    };
+    let mut fields = fields.into_iter();
+    let body = fields.next().unwrap_or(Vec::new());
+    Ok(Some(Object { body, content_type: text(fields.next()) }))
 }

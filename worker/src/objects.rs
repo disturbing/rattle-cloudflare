@@ -2,6 +2,7 @@
 
 use crate::d1::{self, Rows, Value};
 use crate::events::respond;
+use crate::sockets::{self, Handlers, Socket};
 use crate::{Error, Fields, Request, Response, push_request, request, response, text, wire};
 
 /// A namespace of Durable Objects, by the name of its binding.
@@ -26,6 +27,7 @@ pub(crate) struct Class {
     pub name: String,
     pub fetch: fn(&ObjectContext, Request) -> Response,
     pub alarm: fn(&ObjectContext) -> Result<(), Error>,
+    pub sockets: Option<Handlers>,
 }
 
 /// The Durable Object that is running, with its storage. Nothing else of it lasts between two events.
@@ -65,6 +67,20 @@ impl ObjectContext {
         d1::rows(wire::call(17, &fields[..])?.unwrap_or(Vec::new()))
     }
 
+    /// Takes the WebSocket that the request asks for, under a tag. Answer the request with `Response::websocket`.
+    pub fn accept(&self, tag: &str) -> Result<Socket, Error> {
+        Ok(Socket::new(text(wire::call(23, &[tag.as_bytes()])?.unwrap_or(Vec::new()).into_iter().next())))
+    }
+
+    /// The object's open WebSockets that have this tag.
+    pub fn sockets(&self, tag: &str) -> Result<Vec<Socket>, Error> {
+        let mut sockets = Vec::new();
+        for id in wire::call(25, &[tag.as_bytes()])?.unwrap_or(Vec::new()).into_iter() {
+            sockets.push(Socket::new(text(Some(id))));
+        }
+        Ok(sockets)
+    }
+
     /// Runs the alarm handler at this time, in milliseconds since 1970. An object has one alarm.
     pub fn set_alarm(&self, time: u64) -> Result<(), Error> {
         wire::call(18, &[time.to_string().as_bytes()])?;
@@ -81,8 +97,13 @@ pub(crate) fn run(classes: &Vec<Class>, mut event: Fields) -> Result<(), Error> 
             if kind == "alarm" {
                 return (candidate.alarm)(&context);
             }
-            respond(&(candidate.fetch)(&context, request(event)));
-            return Ok(());
+            if kind == "fetch" {
+                return respond((candidate.fetch)(&context, request(event)));
+            }
+            return match &candidate.sockets {
+                Some(handlers) => sockets::run(handlers, &context, kind.as_str(), event),
+                None => Err(Error(format!("{class} has no handlers for WebSockets"))),
+            };
         }
     }
     Err(Error(format!("this Worker has no Durable Object {class}")))

@@ -71,13 +71,31 @@ const incoming = async (request) =>
 const outgoing = ([method, url, body, ...headers]) =>
   [text(url), { method: text(method), headers: headersFrom(headers), body: body.length > 0 ? body : undefined }];
 
-const received = async (reply) =>
-  [OK, [String(reply.status), new Uint8Array(await reply.arrayBuffer()), ...flat(reply.headers)]];
+// A reply that opens a WebSocket is kept, for the program to answer with: it only sees the status 101.
+const received = async (state, reply) => {
+  if (reply.webSocket) state.socket = reply.webSocket;
+  return [OK, [String(reply.status), new Uint8Array(await reply.arrayBuffer()), ...flat(reply.headers)]];
+};
 
 function inObject({ storage }) {
   if (!storage) throw new Error('only a Durable Object has this storage');
   return storage;
 }
+
+function socketsOf({ context, storage }, tag) {
+  if (!storage) throw new Error('only a Durable Object has WebSockets');
+  return context.getWebSockets(tag);
+}
+
+function socketOf(state, id) {
+  const [socket] = socketsOf(state, `id:${text(id)}`);
+  if (!socket) throw new Error('this WebSocket is closed');
+  return socket;
+}
+
+// What a WebSocket keeps while its object sleeps: its id, and the program's own bytes.
+const keep = (socket, id, data) => socket.serializeAttachment({ id, data });
+const kept = (socket) => socket.deserializeAttachment();
 
 // Each takes the call's fields, and gives the reply's status and fields.
 const operations = {
@@ -88,7 +106,11 @@ const operations = {
     if (state.response) throw new Error('the program has already responded');
     const code = Number(text(status));
     const bare = code === 101 || code === 204 || code === 205 || code === 304;
-    state.response = new Response(bare ? null : body, { status: code, headers: headersFrom(headers) });
+    if (code === 101 && !state.socket) throw new Error('a 101 response needs a WebSocket');
+    state.response = new Response(bare ? null : body, {
+      status: code, headers: headersFrom(headers), ...(code === 101 && { webSocket: state.socket }),
+    });
+    state.responded?.();
     return [OK, []];
   },
   2: async ({ env }, [name, key]) => {
@@ -104,7 +126,7 @@ const operations = {
     return [OK, []];
   },
   // An outgoing request: method, URL, body, headers. The reply is as a response: status, body, headers.
-  5: async (_state, fields) => received(await fetch(...outgoing(fields))),
+  5: async (state, fields) => received(state, await fetch(...outgoing(fields))),
 };
 
 // A D1 value: a tag, then an i64, an f64, text or bytes.
@@ -157,9 +179,10 @@ Object.assign(operations, {
     if (!isJson) throw new Error(`${text(name)} is a binding, not a variable`);
     return [OK, [JSON.stringify(value)]];
   },
-  // R2. An object: its bytes, then its content type, which may be empty.
-  7: async ({ env }, [name, key]) => {
-    const object = await binding(env, text(name), 'head').get(text(key));
+  // R2. An object: its bytes, then its content type, which may be empty. Of a range, only those bytes.
+  7: async ({ env }, [name, key, offset, length]) => {
+    const range = offset && { offset: Number(text(offset)), length: Number(text(length)) };
+    const object = await binding(env, text(name), 'head').get(text(key), { range });
     if (object === null) return [ABSENT, []];
     return [OK, [new Uint8Array(await object.arrayBuffer()), object.httpMetadata?.contentType ?? '']];
   },
@@ -180,11 +203,11 @@ Object.assign(operations, {
   // A statement that gives no rows: how many it changed.
   11: async ({ env }, fields) => [OK, [String((await statement(env, fields).run()).meta.changes)]],
   // A request to another Worker, and one to the Durable Object of a name.
-  12: async ({ env }, [name, ...request]) =>
-    received(await binding(env, text(name), 'fetch').fetch(...outgoing(request))),
-  13: async ({ env }, [name, object, ...request]) => {
-    const objects = binding(env, text(name), 'idFromName');
-    return received(await objects.get(objects.idFromName(text(object))).fetch(...outgoing(request)));
+  12: async (state, [name, ...request]) =>
+    received(state, await binding(state.env, text(name), 'fetch').fetch(...outgoing(request))),
+  13: async (state, [name, object, ...request]) => {
+    const objects = binding(state.env, text(name), 'idFromName');
+    return received(state, await objects.get(objects.idFromName(text(object))).fetch(...outgoing(request)));
   },
   // A Durable Object's own storage: get, put, delete, SQL, and its alarm (milliseconds since 1970).
   14: async (state, [key]) => {
@@ -222,6 +245,49 @@ Object.assign(operations, {
   },
   // Several calls at the same time. Each field is a whole call, and each of the reply's a whole reply.
   21: async (state, calls) => [OK, await Promise.all(calls.map((call) => perform(state, call)))],
+  // WebSockets of a Durable Object: accept the request's, with a tag; send; list by tag; close; and its own bytes.
+  23: async (state, [tag]) => {
+    socketsOf(state);
+    const { 0: client, 1: server } = new WebSocketPair(), id = crypto.randomUUID();
+    state.context.acceptWebSocket(server, [`id:${id}`, `tag:${text(tag)}`]);
+    keep(server, id, new Uint8Array(0));
+    state.socket = client;
+    return [OK, [id]];
+  },
+  24: async (state, [id, type, data]) => {
+    socketOf(state, id).send(text(type) === 'text' ? text(data) : data);
+    return [OK, []];
+  },
+  25: async (state, [tag]) => [OK, socketsOf(state, `tag:${text(tag)}`).map((socket) => kept(socket).id)],
+  26: async (state, [id, code, reason]) => {
+    socketOf(state, id).close(Number(text(code)), text(reason));
+    return [OK, []];
+  },
+  27: async (state, [id]) => [OK, [kept(socketOf(state, id)).data]],
+  28: async (state, [id, data]) => {
+    keep(socketOf(state, id), text(id), data);
+    return [OK, []];
+  },
+  // Lists of keys, in KV and in R2: a cursor for the rest, empty at the end, and then the keys.
+  29: async ({ env }, [name, prefix, cursor]) => {
+    const found = await binding(env, text(name), 'getWithMetadata').list({ prefix: text(prefix), cursor: text(cursor) || undefined });
+    return [OK, [found.list_complete ? '' : found.cursor, ...found.keys.map((key) => key.name)]];
+  },
+  30: async ({ env }, [name, prefix, cursor]) => {
+    const found = await binding(env, text(name), 'head').list({ prefix: text(prefix), cursor: text(cursor) || undefined });
+    return [OK, [found.truncated ? found.cursor : '', ...found.objects.map((object) => object.key)]];
+  },
+  // D1 statements that all happen, or none: for each its text, how many values, and the values.
+  31: async ({ env }, [name, ...fields]) => {
+    const database = binding(env, text(name), 'prepare'), statements = [];
+    for (let at = 0; at < fields.length;) {
+      const end = at + 2 + Number(text(fields[at + 1]));
+      statements.push(database.prepare(text(fields[at])).bind(...fields.slice(at + 2, end).map(decodeValue)));
+      at = end;
+    }
+    await database.batch(statements);
+    return [OK, []];
+  },
   // The handler gave an error.
   22: async (state, [why]) => {
     state.failure = text(why);
@@ -324,15 +390,18 @@ async function run(module, state) {
   if (state.failure !== undefined) throw new Error(state.failure);
 }
 
+// Answers as soon as the program responds. The rest of its run, if any, goes on after that.
 async function respond(module, state) {
-  try {
-    await run(module, state);
-    if (!state.response) throw new Error('the program ended without a response');
+  const log = (error) => console.error(`rattle-cloudflare: ${error?.message ?? error}`);
+  const responded = new Promise((resolve) => { state.responded = resolve; });
+  const done = run(module, state).then(() => null, (error) => error);
+  const error = await Promise.race([responded, done]);
+  if (state.response) {
+    state.context.waitUntil(done.then((late) => { if (late) log(late); }));
     return state.response;
-  } catch (error) {
-    console.error(`rattle-cloudflare: ${error?.message ?? error}`);
-    return new Response('Internal Server Error', { status: 500 });
   }
+  log(error ?? new Error('the program ended without a response'));
+  return new Response('Internal Server Error', { status: 500 });
 }
 
 function messageBody(body) {
@@ -342,7 +411,7 @@ function messageBody(body) {
 }
 
 export const createWorker = (module) => ({
-  fetch: (request, env) => respond(module, { env, event: async () => ['fetch', ...await incoming(request)] }),
+  fetch: (request, env, context) => respond(module, { env, context, event: async () => ['fetch', ...await incoming(request)] }),
   // An error in these two is thrown on, so that Cloudflare records it, and sends the messages again.
   scheduled: ({ cron, scheduledTime }, env) =>
     run(module, { env, event: async () => ['scheduled', cron, String(scheduledTime)] }),
@@ -356,8 +425,10 @@ export const createWorker = (module) => ({
 
 /** The class of a Durable Object, whose handlers the program has under this name. */
 export const createObject = (module, name) => class {
-  constructor({ id, storage }, env) {
-    this.state = (event) => ({ env, storage, event: async () => ['object', name, id.name ?? id.toString(), ...await event()] });
+  constructor(context, env) {
+    const { id, storage } = context;
+    this.state = (event) =>
+      ({ env, context, storage, event: async () => ['object', name, id.name ?? id.toString(), ...await event()] });
   }
 
   fetch(request) {
@@ -366,5 +437,20 @@ export const createObject = (module, name) => class {
 
   alarm() {
     return run(module, this.state(async () => ['alarm']));
+  }
+
+  webSocketMessage(socket, data) {
+    const type = typeof data === 'string' ? 'text' : 'bytes';
+    return run(module, this.state(async () => ['message', kept(socket).id, type, messageBody(data)]));
+  }
+
+  async webSocketClose(socket, code, reason) {
+    await run(module, this.state(async () => ['close', kept(socket).id, String(code), reason]));
+    // Older compatibility dates leave it to us to answer the other side's close. A code such as 1006 can't be sent.
+    try { socket.close(code, reason); } catch { socket.close(); }
+  }
+
+  webSocketError(socket) {
+    return run(module, this.state(async () => ['close', kept(socket).id, '1006', 'the connection failed']));
   }
 };

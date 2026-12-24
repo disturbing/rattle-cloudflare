@@ -60,7 +60,8 @@ fn main() {
 ```
 
 Name each Durable Object's class to the build as well, with `--object Counter`. Every event runs in a new instance, so what an
-object has to remember goes in its storage. [`examples/events`](examples/events/src/main.rs) has all of these.
+object has to remember goes in its storage. [`examples/events`](examples/events/src/main.rs) has all of these, and
+[`examples/chat`](examples/chat/src/main.rs) has WebSockets.
 
 ## How it works
 
@@ -75,10 +76,11 @@ object has to remember goes in its storage. [`examples/events`](examples/events/
 
 ## Status
 
-- **Works:** requests and responses, cron events, queues (sending and taking), Durable Objects (key-value and SQL storage, alarms),
-  service bindings, `fetch` and several at once with `fetch_all`, KV and R2 `get`/`put`/`delete`, D1 queries, variables and
-  secrets, logs, the clock, random bytes.
-- **Not yet:** WebSockets, streaming bodies, `waitUntil`, RPC, Workers AI, D1 batches, KV and R2 lists, R2 ranges.
+- **Works:** requests and responses, work after a response (`Response::then`), cron events, queues (sending and taking),
+  Durable Objects (key-value and SQL storage, alarms, WebSockets that stay open while the object sleeps), service bindings,
+  `fetch` and several at once with `fetch_all`, KV and R2 `get`/`put`/`delete`/`list`, R2 ranges, D1 queries and batches,
+  variables and secrets, logs, the clock, random bytes.
+- **Not yet:** streaming bodies, WebSockets outside a Durable Object, RPC, Workers AI.
 - **Never, as Workers lack them:** threads and raw system sockets.
 - **D1 numbers** pass through JavaScript: an integer beyond 2^53 is refused, and a whole `REAL` such as 2.0 comes back as an integer.
 - **Memory:** an isolate has 128 MB for all its requests. Each request's instance has a stack of 1 MiB (`--stack-size`) and a heap.

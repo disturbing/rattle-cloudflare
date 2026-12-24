@@ -6,6 +6,7 @@ mod events;
 mod objects;
 mod queues;
 mod r2;
+mod sockets;
 mod wire;
 
 pub use d1::{D1, Rows, Value};
@@ -13,6 +14,7 @@ pub use events::{Scheduled, Worker, serve};
 pub use objects::{DurableObjects, ObjectContext};
 pub use queues::{Batch, Message, Queue};
 pub use r2::{Object, R2};
+pub use sockets::{Socket, SocketMessage};
 
 /// Why the host refused a call, in its words.
 #[derive(Debug)]
@@ -53,12 +55,25 @@ pub struct Response {
     pub status: u16,
     pub headers: Headers,
     pub body: Vec<u8>,
+    after: Option<After>,
+}
+
+/// Work for after the response, and what it is given.
+struct After {
+    work: fn(Vec<u8>) -> Result<(), Error>,
+    argument: Vec<u8>,
 }
 
 impl Response {
     pub fn new(status: u16, content_type: &str, body: Vec<u8>) -> Response {
         let headers = vec![(String::from("content-type"), String::from(content_type))];
-        Response { status, headers, body }
+        Response { status, headers, body, after: None }
+    }
+
+    /// Runs this work once the response is sent, so that the client doesn't wait for it. An error in it is logged.
+    pub fn then(mut self, work: fn(Vec<u8>) -> Result<(), Error>, argument: Vec<u8>) -> Response {
+        self.after = Some(After { work, argument });
+        self
     }
 
     pub fn text(status: u16, body: &str) -> Response {
@@ -100,10 +115,32 @@ impl Kv {
         Ok(())
     }
 
+    /// Some of the keys that start so. Give an empty cursor first, and then the last list's until that is empty.
+    pub fn list(&self, prefix: &str, cursor: &str) -> Result<Keys, Error> {
+        keys(wire::call(29, &[self.binding.as_bytes(), prefix.as_bytes(), cursor.as_bytes()])?)
+    }
+
     pub fn delete(&self, key: &str) -> Result<(), Error> {
         wire::call(4, &[self.binding.as_bytes(), key.as_bytes()])?;
         Ok(())
     }
+}
+
+/// Some of the keys of a KV namespace or an R2 bucket.
+pub struct Keys {
+    pub keys: Vec<String>,
+    /// Empty if there are no more.
+    pub cursor: String,
+}
+
+fn keys(reply: Option<Vec<Vec<u8>>>) -> Result<Keys, Error> {
+    let mut fields = reply.unwrap_or(Vec::new()).into_iter();
+    let cursor = text(fields.next());
+    let mut keys = Vec::new();
+    while let Some(key) = fields.next() {
+        keys.push(text(Some(key)));
+    }
+    Ok(Keys { keys, cursor })
 }
 
 /// Another Worker, by the name of its service binding.
@@ -157,7 +194,7 @@ fn response(reply: Option<Vec<Vec<u8>>>) -> Result<Response, Error> {
         Err(_) => return Err(Error(String::from("a response without a status"))),
     };
     let body = reply.next().unwrap_or(Vec::new());
-    Ok(Response { status, headers: headers(reply), body })
+    Ok(Response { status, headers: headers(reply), body, after: None })
 }
 
 fn request(mut fields: Fields) -> Request {
