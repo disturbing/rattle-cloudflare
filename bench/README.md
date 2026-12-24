@@ -13,25 +13,25 @@ a wrong one ends the run.
 
 ## Results
 
-**On Cloudflare**, 2026-12-24: median / 90th percentile of the CPU time that it recorded, from 35 to 109 requests for each cell.
+**On Cloudflare**, 2026-12-24: median / 90th percentile of the CPU time that it recorded, from 100 to 103 requests for each cell.
 
-| ms of CPU for a request | hello | kv | json | primes | mandelbrot |
-|---|--:|--:|--:|--:|--:|
-| JavaScript | < 1 / < 1 | < 1 / < 1 | < 1 / 1 | 8 / 14 | 3 / 7 |
-| **Rattle** | 2 / 31 | 1 / 3 | 4 / 24 | 12 / 26 | 5 / 7 |
-| Rust | < 1 / 3 | 1 / 2 | 1 / 2 | 4 / 8 | 3 / 5 |
-| Go (TinyGo) | 6 / 18 | 6 / 12 | 12 / 33 | 13 / 26 | 8 / 17 |
-| Python | 4 / 10 | 4 / 11 | 9 / 14 | 306 / 455 | 307 / 516 |
+| ms of CPU for a request | hello | kv | json | primes | mandelbrot | Upload, gzipped | Startup |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| JavaScript | < 1 / < 1 | < 1 / < 1 | < 1 / 1 | 6 / 11 | 3 / 3 | 1 KiB | not stated |
+| **Rattle** | < 1 / 1 | 1 / 1 | 1 / 4 | 13 / 22 | 3 / 5 | 75 KiB | 29 ms |
+| Rust | < 1 / < 1 | < 1 / 1 | < 1 / 1 | 4 / 6 | 3 / 4 | 82 KiB | 3 ms |
+| Go (TinyGo) | 5 / 8 | 5 / 9 | 11 / 19 | 9 / 16 | 8 / 12 | 564 KiB | 17 ms |
+| Python | 2 / 6 | 3 / 6 | 4 / 9 | 302 / 529 | 296 / 500 | 32 KiB | 524 ms |
 
-**On one computer**, where a request can be measured more finely. Medians of five rounds in `workerd` 1.20261217.1 on an Apple M5 Max on 2026-12-24. The computer was busy with other work (load 91 to 60 on 18 cores).
+**On one computer**, where a request can be measured more finely. Medians of five rounds in `workerd` 1.20261217.1 on an Apple M5 Max on 2026-12-24. The computer was busy with other work (load 70 to 65 on 18 cores).
 
 | ms of CPU for a request | hello | kv | json | primes | mandelbrot | Upload, gzipped |
 |---|--:|--:|--:|--:|--:|--:|
-| JavaScript | 0.05 | 0.10 | 0.15 | 3.60 | 2.07 | 1 KiB |
-| **Rattle** | 0.15 | 0.24 | 0.79 | 7.79 | 2.28 | 73 KiB |
-| Rust | 0.07 | 0.15 | 0.21 | 2.71 | 2.19 | 82 KiB |
-| Go (TinyGo) | 1.60 | 1.25 | 3.12 | 4.92 | 3.37 | 564 KiB |
-| Python | 0.50 | 0.88 | 1.25 | 180 | 195 | 39 KiB |
+| JavaScript | 0.04 | 0.08 | 0.17 | 3.50 | 2.03 | 1 KiB |
+| **Rattle** | 0.14 | 0.20 | 0.45 | 7.53 | 2.27 | 75 KiB |
+| Rust | 0.06 | 0.11 | 0.18 | 2.62 | 2.07 | 82 KiB |
+| Go (TinyGo) | 1.48 | 1.13 | 2.96 | 4.45 | 3.49 | 564 KiB |
+| Python | 0.41 | 0.86 | 1.22 | 170 | 192 | 39 KiB |
 
 The figures and every sample are in [`results`](results).
 
@@ -42,7 +42,7 @@ The figures and every sample are in [`results`](results).
   TinyGo `-opt 2`.
 - **Same algorithm, own libraries.** The two computations are written the same way everywhere. For JSON each language uses what its
   programmers would: `JSON.parse`, `serde_json`, `encoding/json`, `json`, and `worker::JsonRef` for Rattle.
-- **On Cloudflare**, Wrangler's log has the CPU time of each request, in whole milliseconds. All five Workers are asked at the same time, 4 requests
+- **On Cloudflare**, Wrangler's log has the CPU time of each request, in whole milliseconds. All five Workers are asked at the same time, 3 requests
   at once each. The log doesn't show every request, and which machines answer is up to Cloudflare, so a millisecond of difference means little.
 - **Locally**, each bundle runs in plain `workerd`. The languages take turns for five rounds, and each sample is at least about half a second of CPU. KV is a stand-in
   that answers at once, and its cost counts for every language alike.
@@ -69,6 +69,6 @@ On Cloudflare, under names that start with `rattle-trial-bench`:
 
 ```sh
 node bench/live.mjs deploy
-node bench/live.mjs load      # about a minute and a half; writes bench/results/live.json
+node bench/live.mjs load      # up to five minutes; writes bench/results/live.json
 node bench/live.mjs delete
 ```

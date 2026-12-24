@@ -577,6 +577,7 @@ Object.assign(operations, {
 async function perform(state, bytes) {
   try {
     const { operation, fields } = decodeCall(bytes);
+    if (state.warming && operation !== 0 && operation !== 22) throw new Error('there is no event yet');
     if (!Object.hasOwn(operations, operation)) throw new Error(`the host has no operation ${operation}`);
     return encodeReply(...await operations[operation](state, fields));
   } catch (error) {
@@ -589,7 +590,10 @@ function link(module) {
   let state, memory, pending, reply;
   const bytes = (pointer, size) =>
     new Uint8Array(memory.buffer, Number(BigInt.asUintN(32, pointer)), Number(size));
-  const print = (log, pointer, size) => { log(text(bytes(pointer, size)).trimEnd()); return size; };
+  const print = (log, pointer, size) => {
+    if (!state.warming) log(text(bytes(pointer, size)).trimEnd());
+    return size;
+  };
 
   const send = (chunk) => {
     const joined = new Uint8Array(pending.length + chunk.length);
@@ -735,11 +739,12 @@ function take(module) {
 }
 
 function freshState({ memory, globals }) {
-  const all = new Uint8Array(memory.buffer);
-  let start = 0, end = all.length;
-  while (start < end && all[start] === 0) start++;
-  while (end > start && all[end - 1] === 0) end--;
-  return { start, data: all.slice(start, end), globals: globals.map((global) => global.value) };
+  // Four bytes at a time: over a megabyte is zero, and V8 has not optimized this loop yet when it runs.
+  const words = new Uint32Array(memory.buffer);
+  let start = 0, end = words.length;
+  while (start < end && words[start] === 0) start++;
+  while (end > start && words[end - 1] === 0) end--;
+  return { start: start * 4, data: new Uint8Array(memory.buffer).slice(start * 4, end * 4), globals: globals.map((global) => global.value) };
 }
 
 // Only for an instance whose program ended well. Memory never shrinks, so one that grew keeps its new part, as zeros. The
@@ -769,6 +774,17 @@ async function execute(module, state) {
   giveBack(module, instance);
   // An unread body would hold its connection for as long as a response is still being sent.
   for (const thing of state.held?.values() ?? []) if (!thing.passedOn) cancel(thing).catch(() => {});
+}
+
+// V8 compiles a function when it is first called. With making the instance, that made the first request of each isolate take
+// about 18 ms longer on Cloudflare. So the program runs once while the Worker starts, for an event of a kind that it has no
+// handler for. It can call nothing outside, and what it prints is dropped. The instance is then put back as new, as after
+// any event, or dropped if the run failed.
+async function warmUp(module) {
+  if (programs.has(module)) return; // A Worker with several classes comes here for each.
+  try {
+    await execute(module, { warming: true, event: async () => ['none'] });
+  } catch { /* The first request will show what is wrong. */ }
 }
 
 // The same for an event without an answer. Throws if the handler gives an error too.
@@ -827,7 +843,12 @@ function messageBody(body) {
   return JSON.stringify(body);
 }
 
-export const createWorker = (module) => ({
+export const createWorker = (module) => {
+  warmUp(module);
+  return handlers(module);
+};
+
+const handlers = (module) => ({
   fetch: (request, env, context) => {
     const state = { env, context };
     state.event = async (streamed) => ['fetch', ...await incoming(request, state, streamed)];
