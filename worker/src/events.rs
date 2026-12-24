@@ -2,6 +2,7 @@
 
 use crate::objects::{self, Class, ObjectContext};
 use crate::queues::{self, Batch};
+use crate::sockets::{Handlers, Socket, SocketMessage};
 use crate::{Error, Request, Response, push_headers, request, text, wire};
 
 /// A Worker's handlers. `run` calls the one for the event that this program was started for.
@@ -53,7 +54,22 @@ impl Worker {
         fetch: fn(&ObjectContext, Request) -> Response,
         alarm: fn(&ObjectContext) -> Result<(), Error>,
     ) -> Worker {
-        self.objects.push(Class { name: String::from(class), fetch, alarm });
+        self.objects.push(Class { name: String::from(class), fetch, alarm, sockets: None });
+        self
+    }
+
+    /// What a Durable Object does with its WebSockets' messages, and when one closes. Name the class with `object` first.
+    pub fn websocket(
+        mut self,
+        class: &str,
+        message: fn(&ObjectContext, &Socket, SocketMessage) -> Result<(), Error>,
+        close: fn(&ObjectContext, &Socket, u16, &str) -> Result<(), Error>,
+    ) -> Worker {
+        for candidate in self.objects.iter_mut() {
+            if candidate.name == class {
+                candidate.sockets = Some(Handlers { message, close });
+            }
+        }
         self
     }
 
@@ -63,8 +79,7 @@ impl Worker {
         let kind = text(event.next());
         let result = match (kind.as_str(), self.fetch, self.scheduled, self.queue) {
             ("fetch", Some(handler), _, _) => {
-                respond(&handler(request(event)));
-                Ok(())
+                respond(handler(request(event)))
             }
             ("scheduled", _, Some(handler), _) => {
                 let cron = text(event.next());
@@ -81,9 +96,13 @@ impl Worker {
     }
 }
 
-pub(crate) fn respond(response: &Response) {
+pub(crate) fn respond(response: Response) -> Result<(), Error> {
     let status = response.status.to_string();
     let mut fields: Vec<&[u8]> = vec![status.as_bytes(), &response.body[..]];
     push_headers(&mut fields, &response.headers);
-    wire::call(1, &fields[..]).expect("the host takes the response");
+    wire::call(1, &fields[..])?;
+    match response.after {
+        Some(after) => (after.work)(after.argument),
+        None => Ok(()),
+    }
 }

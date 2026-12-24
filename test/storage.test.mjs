@@ -17,6 +17,7 @@ before(async () => {
     ],
     compatibilityDate: '2026-12-17',
     bindings: { GREETING: 'héllo', EMPTY: '', LIMITS: { most: 3 } },
+    kvNamespaces: ['USERS'],
     r2Buckets: ['FILES'],
     d1Databases: ['DB'],
   }));
@@ -65,4 +66,27 @@ test('every kind of D1 value comes back as it was sent', async () => {
 
 test('refuses an integer that D1 would change', async () => {
   assert.deepEqual(await say('/too-large'), [500, "D1 can't hold the integer 9223372036854775807 exactly"]);
+});
+
+test('reads a range of an R2 object', async () => {
+  await (await worker.getR2Bucket('FILES')).put('range/abc', 'abcdefgh');
+  assert.deepEqual(await say('/range'), [200, 'cde']);
+});
+
+test('lists keys over several pages', async () => {
+  const bucket = await worker.getR2Bucket('FILES'), namespace = await worker.getKVNamespace('USERS');
+  // One more than a page of either holds.
+  const names = Array.from({ length: 1001 }, (_, index) => `many/${index}`);
+  await Promise.all([bucket.put('other', ''), namespace.put('other', '')]);
+  for (const name of names) await Promise.all([bucket.put(name, ''), namespace.put(name, '')]);
+  assert.deepEqual(await say('/keys'), [200, '1001 in 2;1001 in 2;']);
+});
+
+test('a D1 batch happens whole or not at all', async () => {
+  const count = async () =>
+    (await worker.getD1Database('DB')).prepare('SELECT count(*) AS n FROM notes WHERE id >= 100').first('n');
+  assert.equal((await say('/both-notes', { method: 'POST' }))[0], 500);
+  assert.equal(await count(), 0);
+  assert.deepEqual(await say('/both-notes', { method: 'POST', body: 'x' }), [201, 'added']);
+  assert.equal(await count(), 2);
 });

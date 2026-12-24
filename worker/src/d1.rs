@@ -36,6 +36,24 @@ impl D1 {
         number(self.run(11, sql, values)?.into_iter().next())
     }
 
+    /// Runs the statements in order. If one fails, none of them happens.
+    pub fn batch(&self, statements: &[(&str, Vec<Value>)]) -> Result<(), Error> {
+        let mut encoded: Vec<Vec<u8>> = Vec::new();
+        for (sql, values) in statements.iter() {
+            encoded.push(sql.as_bytes().to_vec());
+            encoded.push(values.len().to_string().as_bytes().to_vec());
+            for value in values.iter() {
+                encoded.push(encode(value));
+            }
+        }
+        let mut fields: Vec<&[u8]> = vec![self.binding.as_bytes()];
+        for field in encoded.iter() {
+            fields.push(&field[..]);
+        }
+        wire::call(31, &fields[..])?;
+        Ok(())
+    }
+
     fn run(&self, operation: u8, sql: &str, values: &[Value]) -> Result<Vec<Vec<u8>>, Error> {
         let mut encoded = Vec::new();
         for value in values.iter() {

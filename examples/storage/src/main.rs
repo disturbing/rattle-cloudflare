@@ -1,7 +1,7 @@
 //! Variables, R2 and D1.
 //! GET /variables/NAME; GET, PUT and DELETE /files/KEY; POST /notes adds the body as a note, and GET /notes lists them.
 
-use worker::{D1, Error, R2, Request, Response, Value, serve, variable};
+use worker::{D1, Error, Kv, R2, Request, Response, Value, serve, variable};
 
 fn main() {
     serve(handle);
@@ -28,6 +28,21 @@ fn route(request: &Request) -> Result<Response, Error> {
         ("POST", "/notes") => add(request),
         ("GET", "/notes") => list(),
         ("GET", "/values") => values(),
+        ("GET", "/keys") => keys(),
+        ("GET", "/range") => Ok(match R2::new("FILES").get_range("range/abc", 2, 3)? {
+            Some(object) => Response::new(200, "text/plain", object.body),
+            None => Response::text(404, "no such file"),
+        }),
+        ("POST", "/both-notes") => {
+            // The body is NULL if the request's is empty, which the table refuses.
+            let last = if request.body.is_empty() { Value::Null } else { Value::Text(String::from("last")) };
+            let insert = "INSERT INTO notes (id, body) VALUES (?, ?)";
+            D1::new("DB").batch(&[
+                (insert, vec![Value::Integer(100), Value::Text(String::from("first"))]),
+                (insert, vec![Value::Integer(101), last]),
+            ])?;
+            Ok(Response::text(201, "added"))
+        }
         ("GET", "/too-large") => {
             D1::new("DB").query("SELECT ?", &[Value::Integer(i64::MAX)])?;
             Ok(Response::text(200, "accepted"))
@@ -89,4 +104,24 @@ fn values() -> Result<Response, Error> {
     let found = D1::new("DB").query("SELECT ?, ?, ?, ?, ?", &sent)?;
     let same = found.rows.len() == 1 && found.rows[0][..] == sent[..];
     Ok(Response::text(200, if same { "same" } else { "different" }))
+}
+
+/// How many keys start with `many/` in R2 and in KV, over all the pages of each list, and how many pages.
+fn keys() -> Result<Response, Error> {
+    let (files, users) = (R2::new("FILES"), Kv::new("USERS"));
+    let mut out = String::new();
+    for is_kv in [false, true] {
+        let (mut count, mut pages, mut cursor) = (0, 0, String::new());
+        loop {
+            let found = if is_kv { users.list("many/", &cursor)? } else { files.list("many/", &cursor)? };
+            count += found.keys.len();
+            pages += 1;
+            cursor = found.cursor;
+            if cursor.is_empty() {
+                break;
+            }
+        }
+        out.push_str(&format!("{count} in {pages};"));
+    }
+    Ok(Response::text(200, &out))
 }
