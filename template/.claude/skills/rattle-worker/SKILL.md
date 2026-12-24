@@ -27,6 +27,7 @@ Write ordinary Rust: traits, generics, closures, iterators, `?`, `format!`, `der
 - Name files `.rs`, not `.rt`: the build checks no proofs, and only `.rs` code panics on a wrong index or an overflow.
 - No threads and no files. `println!` and `eprintln!` go to the log, which `npm run dev` shows.
 - Every event starts from a clean state. A `static` or a global keeps nothing, so store what has to last.
+- `Json::parse(&text)?` reads JSON, and `.write()` makes it. `JsonRef::parse(&text)?` is faster if you only read: it borrows from the text.
 - `&vec[..]` gives the bytes of a `Vec<u8>`. A `worker::Error` is a message: `Error(String::from("why"))`, and `error.0` reads it.
 
 ## An event for each handler

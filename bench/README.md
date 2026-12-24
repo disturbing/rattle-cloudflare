@@ -41,7 +41,7 @@ The figures and every sample are in [`results`](results).
 - **The bundles are those that `wrangler deploy` uploads,** built as each language's own tools do for release: `wasm-opt -O3` for Rattle and Rust,
   TinyGo `-opt 2`.
 - **Same algorithm, own libraries.** The two computations are written the same way everywhere. For JSON each language uses what its
-  programmers would: `JSON.parse`, `serde_json`, `encoding/json`, `json`, and `worker::Json` for Rattle.
+  programmers would: `JSON.parse`, `serde_json`, `encoding/json`, `json`, and `worker::JsonRef` for Rattle.
 - **On Cloudflare**, Wrangler's log has the CPU time of each request, in whole milliseconds. All five Workers are asked at the same time, 4 requests
   at once each. The log doesn't show every request, and which machines answer is up to Cloudflare, so a millisecond of difference means little.
 - **Locally**, each bundle runs in plain `workerd`. The languages take turns for five rounds, and each sample is at least about half a second of CPU. KV is a stand-in
