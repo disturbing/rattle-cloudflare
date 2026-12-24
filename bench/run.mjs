@@ -84,6 +84,8 @@ async function sample(target, workload, count) {
 
 const median = (all) => all.toSorted((a, b) => a - b)[all.length >> 1];
 const load = loadavg()[0], samples = {}, counts = {};
+// The servers would go on without this program if a signal ended it.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGALRM']) process.once(signal, () => { for (const { server } of Object.values(servers)) server.kill('SIGKILL'); process.exit(1); });
 try {
   for (const name of names) {
     await start(name);

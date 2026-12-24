@@ -12,9 +12,11 @@ export const pins = JSON.parse(readFileSync(new URL('../toolchain.json', import.
 const system = process.env.RATTLE_CLOUDFLARE_DOCKER ? '' : `${process.platform}-${process.arch}`;
 export const native = system === 'linux-x64' || system === 'darwin-arm64';
 
+export const cache = process.env.RATTLE_CLOUDFLARE_CACHE ?? join(homedir(), '.cache', 'rattle-cloudflare');
+
 export async function toolchain() {
   const isMac = system === 'darwin-arm64', { files } = isMac ? pins.mac : pins.linux;
-  const root = process.env.RATTLE_CLOUDFLARE_CACHE ?? join(homedir(), '.cache', 'rattle-cloudflare');
+  const root = cache;
   const home = join(root, isMac ? `${pins.id}-mac` : pins.id);
   if (existsSync(home)) return home;
   mkdirSync(root, { recursive: true });

@@ -19,6 +19,8 @@ if (typeof WebAssembly.Suspending !== 'function') {
 
 const CHANNEL = 3;
 const ENOSYS = 38n, EBADF = 9n;
+// The most memory that an isolate has, in WebAssembly's pages, and what the heap of `rattle build` takes at a time.
+const PAGE = 65536, MOST_PAGES = 2048, SEGMENT_PAGES = 32;
 const MOST_CALL_BYTES = 32 * 1024 * 1024;
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const OK = 0, ABSENT = 1, FAILED = 2;
@@ -612,7 +614,7 @@ function link(module) {
       return size;
     },
     report: (pointer, size) => print(console.error, pointer, size),
-    read: new WebAssembly.Suspending(async (fd, pointer, size) => {
+    async readNow(fd, pointer, size) {
       const from = Number(BigInt.asIntN(32, fd));
       if (from === 0) return 0n;
       if (from !== CHANNEL) return -EBADF;
@@ -622,7 +624,7 @@ function link(module) {
       bytes(pointer, chunk.length).set(chunk);
       reply = at + chunk.length < all.length ? { all, at: at + chunk.length } : null;
       return BigInt(chunk.length);
-    }),
+    },
     clock_gettime(_clock, pointer) {
       const view = new DataView(memory.buffer), at = Number(BigInt.asUintN(32, pointer)), now = Date.now();
       view.setBigInt64(at, BigInt(Math.floor(now / 1000)), true);
@@ -636,12 +638,16 @@ function link(module) {
     },
     exit_group(status) { throw new Exit(Number(status & 255n)); },
   };
+  system.read = new WebAssembly.Suspending(system.readNow);
   const kinds = ['panicked', 'overflowed the stack', 'ran out of memory', 'overflowed a type', 'overflowed a table'];
   const rattle = {
     abort(kind) { throw new Error(`the program ${kinds[kind] ?? `aborted (${kind})`}`); },
     trap(pointer, size) { throw new Error(`unsupported: ${text(new Uint8Array(memory.buffer, pointer >>> 0, size >>> 0).slice())}`); },
     remainder: (a, b) => a % b,
   };
+
+  const [notes] = WebAssembly.Module.customSections(module, 'rattle-cloudflare');
+  if (notes) return linkOwn(JSON.parse(text(new Uint8Array(notes))));
 
   const imports = { sys: {}, rattle: {} };
   for (const { module: from, name, kind } of WebAssembly.Module.imports(module)) {
@@ -657,9 +663,60 @@ function link(module) {
   return {
     memory,
     globals: Object.keys(instance.exports).filter((name) => name.startsWith('state:')).map((name) => instance.exports[name]),
+    get reusable() { return this.globals.length > 0; },
     start: WebAssembly.promising(instance.exports._start),
     begin(next) { state = next; pending = new Uint8Array(0); reply = null; },
   };
+
+  // A module of `rattle build --target wasm32`. The host gives it its memory and answers it by number: all system calls come
+  // through one import. The build notes how many pages it starts with, the name of its entry, and whether memory is all
+  // that it can change.
+  function linkOwn({ pages, entry, reusable }) {
+    memory = new WebAssembly.Memory({ initial: pages, maximum: MOST_PAGES });
+    // Pages from here on are the program's to map. They are zero: nothing ran before, or `giveBack` cleared them.
+    let end = pages;
+    const map = (size) => {
+      // The heap wants its segments aligned, and maps several times as much to get one that isn't.
+      const start = size > SEGMENT_PAGES * PAGE / 2 ? Math.ceil(end / SEGMENT_PAGES) * SEGMENT_PAGES : end;
+      const next = start + Math.ceil(size / PAGE), have = memory.buffer.byteLength / PAGE;
+      if (next > MOST_PAGES) return 0n;
+      if (next > have) {
+        try { memory.grow(next - have); } catch { return 0n; }
+      }
+      end = next;
+      return BigInt(start * PAGE);
+    };
+    // Their numbers on x86-64 Linux.
+    const numbered = {
+      0: system.readNow, 1: system.write, 228: system.clock_gettime, 231: system.exit_group, 318: system.getrandom, 4294967296: system.report,
+    };
+    const host = {
+      m: memory,
+      0: () => { throw new Error('the program overflowed the stack'); },
+      1: () => { throw new Error('the program panicked'); },
+      2: new WebAssembly.Suspending((number, ...parameters) => {
+        const call = numbered[number];
+        if (call) return call(...parameters);
+        console.error(`no system call ${number} in a Worker`);
+        return -ENOSYS;
+      }),
+      3: (size) => map(Number(size)),
+      4: () => 0n,
+      5: (pointer, size, newSize) => {
+        const moved = map(Number(newSize));
+        if (moved !== 0n) bytes(moved, newSize).set(bytes(pointer, size < newSize ? size : newSize));
+        return moved;
+      },
+    };
+    const { exports } = new WebAssembly.Instance(module, { host });
+    return {
+      memory,
+      globals: [],
+      reusable,
+      start: WebAssembly.promising(exports[entry]),
+      begin(next) { state = next; pending = new Uint8Array(0); reply = null; end = pages; },
+    };
+  }
 }
 
 // Making an instance takes about a millisecond on Cloudflare, most of it for the memory. So a few are kept for later
@@ -689,7 +746,7 @@ function freshState({ memory, globals }) {
 // program can't tell: where its heap ends is in a global, and it reads the memory's size only to see if it has to grow.
 function giveBack(module, instance) {
   const { idle, fresh } = programs.get(module);
-  if (idle.length >= MOST_IDLE || fresh.globals.length === 0 || instance.memory.buffer.byteLength > MOST_IDLE_BYTES) return;
+  if (idle.length >= MOST_IDLE || !instance.reusable || instance.memory.buffer.byteLength > MOST_IDLE_BYTES) return;
   const all = new Uint8Array(instance.memory.buffer);
   all.fill(0, 0, fresh.start);
   all.set(fresh.data, fresh.start);
