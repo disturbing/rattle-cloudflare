@@ -29,7 +29,6 @@ async function deploy() {
   const id = /[0-9a-f]{32}/.exec(wrangler('javascript', 'kv', 'namespace', 'create', 'rattle-trial-bench'))[0];
   const made = { id, workers: {} };
   writeFileSync(notes, JSON.stringify(made));
-  wrangler('javascript', 'kv', 'key', 'put', 'value', value, '--namespace-id', id, '--remote');
   for (const name of languages) {
     const config = join(here, name, '.live.jsonc');
     writeFileSync(config, readFileSync(join(here, name, 'wrangler.jsonc'), 'utf8').replace('0'.repeat(32), id));
@@ -44,6 +43,10 @@ async function deploy() {
       rmSync(config);
     }
     writeFileSync(notes, JSON.stringify(made));
+  }
+  // A new namespace can take minutes to be there for this.
+  for (let left = 60; ; left--) {
+    try { wrangler('javascript', 'kv', 'key', 'put', 'value', value, '--namespace-id', id, '--remote'); break; } catch (error) { if (left === 0) throw error; await wait(3000); }
   }
   for (const name of languages) {
     const ask = ({ path, body }) => fetch(made.workers[name].url + path, { method: body ? 'POST' : 'GET', body });
@@ -92,11 +95,11 @@ async function load() {
     }));
     await check('javascript', ({ path, body }) => fetch(made.workers.javascript.url + path, { method: body ? 'POST' : 'GET', body }));
     for (const [workload, wanted] of Object.entries(workloads)) {
-      const until = Date.now() + 20_000;
+      // The log leaves requests out, more of them the faster they come. So this goes on until it has shown enough.
+      const until = Date.now() + 45_000;
       await Promise.all(languages.flatMap((name) => {
-        let left = 200;
-        return Array.from({ length: 4 }, async () => {
-          while (left-- > 0 && Date.now() < until) {
+        return Array.from({ length: 3 }, async () => {
+          while ((seen[name][workload]?.length ?? 0) < 100 && Date.now() < until) {
             const { status, text } = await ask(name, wanted);
             if (status !== 200 || (workload !== 'json' && text !== wanted.answer)) throw new Error(`${name} ${workload}: ${status} ${text.slice(0, 200)}`);
           }
@@ -120,8 +123,8 @@ async function load() {
 }
 
 async function remove() {
-  const { id } = JSON.parse(readFileSync(notes, 'utf8'));
-  for (const name of languages) wrangler(name, 'delete', '--name', script(name), '--force');
+  const { id, workers } = JSON.parse(readFileSync(notes, 'utf8'));
+  for (const name of Object.keys(workers)) wrangler(name, 'delete', '--name', script(name), '--force');
   wrangler('javascript', 'kv', 'namespace', 'delete', '--namespace-id', id, '--skip-confirmation');
   rmSync(notes);
 }

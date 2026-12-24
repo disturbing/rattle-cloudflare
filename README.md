@@ -6,7 +6,7 @@ the compiler of [`disturbing/rattle`](https://github.com/disturbing/rattle), a f
 Unofficial: not affiliated with or endorsed by Cloudflare or Anthropic.
 
 > **Early preview.** Most of the platform works and is tested, but expect changes that break your code. It is slower than JavaScript and Rust
-> today ([figures](#performance)), and nothing in it is proved yet. Each edit in `npm run dev` compiles the whole Worker again, in 1 to 3 seconds:
+> at some work ([figures](#performance)), and nothing in it is proved yet. Each edit in `npm run dev` compiles the whole Worker again, in 1 to 3 seconds:
 > making that much faster is what we work on next.
 
 ```rust
@@ -125,7 +125,7 @@ In about this order. None of it is done yet.
 | Next | Faster edits in `npm run dev` | Each is a full build now. The compiler in `disturbing/rattle` can now compile only what changed, but it still makes the whole module again, so in a test an edit took as long as now, about 2 s on a busy Mac. That part has to become incremental first |
 | Next | Trying the untested bindings live | See above |
 | Then | Our own WebAssembly backend | The present one is interim. The new one is in `disturbing/rattle` and [can be tried](#work-on-this-repository). It becomes the default once a release has it |
-| Then | Less time for each request, and faster JSON | Where Rattle is furthest behind: see [Performance](#performance) |
+| Then | Faster loops and JSON | Where Rattle is furthest behind: see [Performance](#performance). Our own backend helps with both |
 | Then | Proofs | Nothing in this repository is proved yet |
 | Later | Windows, Intel Macs and ARM Linux without Docker | |
 | Later | `passThroughOnException`, streamed R2 objects, HTMLRewriter, Workflow rollbacks, `connect` and streaming tail handlers | |
@@ -136,22 +136,23 @@ In about this order. None of it is done yet.
 
 ## Performance
 
-The same Worker in five languages, on Cloudflare: the median CPU time that it recorded, in whole milliseconds, from 35 to 109 requests for each cell.
-Lower is better.
+The same Worker in five languages, on Cloudflare: the CPU time that it recorded for a request, median / 90th percentile, in whole milliseconds. About 100
+requests for each cell. Lower is better.
 
 | ms of CPU for a request | hello | kv | json | primes | mandelbrot | Upload, gzipped | Startup |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| JavaScript | < 1 | < 1 | < 1 | 8 | 3 | 1 KiB | not stated |
-| **Rattle** | 2 | 1 | 4 | 12 | 5 | 73 KiB | 4 ms |
-| Rust | < 1 | 1 | 1 | 4 | 3 | 82 KiB | 6 ms |
-| Go (TinyGo) | 6 | 6 | 12 | 13 | 8 | 564 KiB | 8 ms |
-| Python | 4 | 4 | 9 | 306 | 307 | 32 KiB | 502 ms |
+| JavaScript | < 1 / < 1 | < 1 / < 1 | < 1 / 1 | 6 / 11 | 3 / 3 | 1 KiB | not stated |
+| **Rattle** | < 1 / 1 | 1 / 1 | 1 / 4 | 13 / 22 | 3 / 5 | 75 KiB | 29 ms |
+| Rust | < 1 / < 1 | < 1 / 1 | < 1 / 1 | 4 / 6 | 3 / 4 | 82 KiB | 3 ms |
+| Go (TinyGo) | 5 / 8 | 5 / 9 | 11 / 19 | 9 / 16 | 8 / 12 | 564 KiB | 17 ms |
+| Python | 2 / 6 | 3 / 6 | 4 / 9 | 302 / 529 | 296 / 500 | 32 KiB | 524 ms |
 
-- **Rattle is slower than JavaScript and Rust today,** by 1 to 4 ms a request here, and by 8 ms against Rust in `primes`. Its slowest requests
-  stand out more: 1 in 10 took over 20 ms in `hello`, `json` and `primes`.
-- **JSON is the weak spot** for work that most Workers do.
-- **Floating point is the closest:** within 2 ms of both.
-- **It needs less CPU time than TinyGo and Python,** but `primes` is about even with TinyGo.
+- **Requests that do little** cost about what they do in Rust.
+- **JSON** takes more time than in JavaScript and Rust, most of all in the slowest requests.
+- **Whole-number loops with many index checks,** as in `primes`, are the weak spot: 2 times JavaScript's time and 3 times Rust's.
+- **Floating point** is on a par with both.
+- **TinyGo and Python** need more CPU time, except that TinyGo is faster in `primes`.
+- **Startup** is longer than in Rust, since a Worker runs once before its first request. That request is then as fast as in Rust.
 
 CPU time is not the time until the answer, where the network counts most. The [backlog](#backlog) has what should make Rattle faster. Finer
 figures from one computer, every sample, the code, and how to run it again are in [`bench`](bench/README.md).
