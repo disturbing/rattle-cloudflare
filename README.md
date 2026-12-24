@@ -1,8 +1,13 @@
 # rattle-cloudflare
 
-Write [Cloudflare Workers](https://developers.cloudflare.com/workers/) in [Rattle](https://github.com/disturbing/rattle).
+Write [Cloudflare Workers](https://developers.cloudflare.com/workers/) in Rattle, a language much like Rust, with no JavaScript of your own. It uses
+the compiler of [`disturbing/rattle`](https://github.com/disturbing/rattle), a fork of [Anthropic's Rattle](https://github.com/anthropics/rattle).
 
-Unofficial: not affiliated with or endorsed by Cloudflare or Anthropic. Early prototype.
+Unofficial: not affiliated with or endorsed by Cloudflare or Anthropic.
+
+> **Early preview.** Most of the platform works and is tested, but expect changes that break your code. It is slower than JavaScript and Rust
+> today ([figures](#performance)), and nothing in it is proved yet. Each edit in `npm run dev` compiles the whole Worker again, in 1 to 3 seconds:
+> making that much faster is what we work on next.
 
 ```rust
 use worker::{Kv, Request, Response, serve};
@@ -26,7 +31,7 @@ fn handle(request: Request) -> Response {
 ## Get started
 
 You need Node 22.19 or later, and a Mac with Apple silicon or x86-64 Linux with AVX2. On Windows and other computers, Docker has to be
-running too. While this repository is private, your Git also needs access to it.
+running too.
 
 **1. Make a project and run it.**
 
@@ -221,7 +226,7 @@ object has to remember goes in its storage. [`examples/events`](examples/events/
 - **Memory:** an isolate has 128 MB for all its requests. Each running request's instance has a stack of 1 MiB (`--stack-size`) and a heap.
 - **Checked as it runs.** A wrong index or an overflow ends the request with a 500, as code is in Rattle's Rust dialect. The build refuses a
   `.rt` file without `#![dialect(Rust)]`, where they would go unnoticed.
-- **Not proved.** The backend is an interim, unproved one (rattle-wasm 0.1.0, by its own authors, Apache-2.0), and `wasm-opt` and
+- **Not proved.** The backend is an interim, unproved one ([rattle-wasm 0.1.0](https://github.com/disturbing/rattle/releases/tag/toolchain-3237c1496-archives), by its own authors, Apache-2.0), and `wasm-opt` and
   the host are unproved too. The plan is a proved backend in `disturbing/rattle`.
 
 ## How it works
