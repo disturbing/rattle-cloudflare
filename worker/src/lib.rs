@@ -18,7 +18,7 @@ mod workflows;
 pub use bindings::{Ai, Answer, Binding, Cache, Call, Dispatch, RateLimit, Workflows};
 pub use d1::{D1, Rows, Value};
 pub use events::{Email, Scheduled, Worker, serve};
-pub use json::Json;
+pub use json::{Json, JsonRef};
 pub use later::wait_until;
 pub use objects::{DurableObjects, ObjectContext};
 pub use queues::{Batch, Message, Queue};

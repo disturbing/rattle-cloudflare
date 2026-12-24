@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use worker::{Error, Json, Kv, Request, Response, serve};
+use worker::{Error, Json, JsonRef, Kv, Request, Response, serve};
 
 fn main() {
     serve(handle);
@@ -32,16 +32,16 @@ fn wrong() -> Error {
 
 /// What each customer spent, by name.
 fn totals(body: &Vec<u8>) -> Result<String, Error> {
-    let source = String::from_utf8_lossy(&body[..]).into_owned();
-    let input = Json::parse(&source)?;
-    let Some(Json::List(orders)) = input.get("orders") else {
+    let source = String::from_utf8_lossy(&body[..]);
+    let input = JsonRef::parse(&source)?;
+    let Some(JsonRef::List(orders)) = input.get("orders") else {
         return Err(wrong());
     };
     let mut spent: HashMap<String, i64> = HashMap::new();
     let mut total = 0;
     for order in orders.iter() {
         let customer = order.get("customer").and_then(|name| name.as_text()).ok_or_else(wrong)?;
-        let Some(Json::List(items)) = order.get("items") else {
+        let Some(JsonRef::List(items)) = order.get("items") else {
             return Err(wrong());
         };
         let mut cents = 0;
