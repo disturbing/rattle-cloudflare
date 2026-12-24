@@ -44,12 +44,30 @@ npm run deploy:check    # wrangler deploy --dry-run
 `wrangler.jsonc` at `build/shim.mjs`, and `wrangler dev` and `wrangler deploy` work as for any Worker. Wrangler can also run the
 build itself, through its `build.command`.
 
+## Other events
+
+`serve` is for a Worker that only answers requests. `Worker` takes a handler for each kind of event:
+
+```rust
+fn main() {
+    Worker::new()
+        .fetch(handle)
+        .scheduled(tick)
+        .queue(consume)
+        .object("Counter", count, ring)   // a Durable Object: its requests, and its alarm
+        .run();
+}
+```
+
+Name each Durable Object's class to the build as well, with `--object Counter`. Every event runs in a new instance, so what an
+object has to remember goes in its storage. [`examples/events`](examples/events/src/main.rs) has all of these.
+
 ## How it works
 
 1. `bin/compile.sh` compiles the `worker` crate and the app to MIR, and the MIR to WebAssembly.
 2. `wasm-opt` optimizes the module.
-3. `runtime/host.mjs` runs the module's `main` once for each request, in an instance of its own.
-4. The program asks for its request, KV and `fetch` over descriptor 3, with ordinary `read` and `write` calls. A read suspends the
+3. `runtime/host.mjs` runs the module's `main` once for each event, in an instance of its own.
+4. The program asks for its event, KV, `fetch` and the rest over descriptor 3, with ordinary `read` and `write` calls. A read suspends the
    program (JSPI) until the promise resolves, so Rattle code blocks and the isolate doesn't.
 
 `toolchain.json` pins the compiler, the library and the WebAssembly backend by SHA-256. All come from releases of
@@ -57,8 +75,10 @@ build itself, through its `build.command`.
 
 ## Status
 
-- **Works:** the request and response, variables and secrets, KV and R2 `get`/`put`/`delete`, D1 queries, `fetch`, logs, the clock, random bytes.
-- **Not yet:** Durable Objects, queues, D1 batches, R2 lists and ranges, streaming bodies, calls in parallel, `scheduled` events.
+- **Works:** requests and responses, cron events, queues (sending and taking), Durable Objects (key-value and SQL storage, alarms),
+  service bindings, `fetch` and several at once with `fetch_all`, KV and R2 `get`/`put`/`delete`, D1 queries, variables and
+  secrets, logs, the clock, random bytes.
+- **Not yet:** WebSockets, streaming bodies, `waitUntil`, RPC, Workers AI, D1 batches, KV and R2 lists, R2 ranges.
 - **Never, as Workers lack them:** threads and raw system sockets.
 - **D1 numbers** pass through JavaScript: an integer beyond 2^53 is refused, and a whole `REAL` such as 2.0 comes back as an integer.
 - **Memory:** an isolate has 128 MB for all its requests. Each request's instance has a stack of 1 MiB (`--stack-size`) and a heap.

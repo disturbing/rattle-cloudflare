@@ -28,22 +28,7 @@ impl D1 {
 
     /// Runs a statement that gives rows.
     pub fn query(&self, sql: &str, values: &[Value]) -> Result<Rows, Error> {
-        let mut fields = self.run(10, sql, values)?.into_iter();
-        let count = number(fields.next())? as usize;
-        let mut columns = Vec::new();
-        while columns.len() < count {
-            columns.push(text(fields.next()));
-        }
-        let mut rows = Vec::new();
-        let mut row = Vec::new();
-        while let Some(field) = fields.next() {
-            row.push(decode(&field[..])?);
-            if row.len() == count {
-                rows.push(row);
-                row = Vec::new();
-            }
-        }
-        Ok(Rows { columns, rows })
+        rows(self.run(10, sql, values)?)
     }
 
     /// Runs a statement that gives no rows, and returns how many it changed.
@@ -64,6 +49,26 @@ impl D1 {
     }
 }
 
+/// A reply that holds rows: how many columns, their names, then each row's values.
+pub(crate) fn rows(fields: Vec<Vec<u8>>) -> Result<Rows, Error> {
+    let mut fields = fields.into_iter();
+    let count = number(fields.next())? as usize;
+    let mut columns = Vec::new();
+    while columns.len() < count {
+        columns.push(text(fields.next()));
+    }
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    while let Some(field) = fields.next() {
+        row.push(decode(&field[..])?);
+        if row.len() == count {
+            rows.push(row);
+            row = Vec::new();
+        }
+    }
+    Ok(Rows { columns, rows })
+}
+
 fn number(field: Option<Vec<u8>>) -> Result<u64, Error> {
     match text(field).parse::<u64>() {
         Ok(number) => Ok(number),
@@ -71,7 +76,7 @@ fn number(field: Option<Vec<u8>>) -> Result<u64, Error> {
     }
 }
 
-fn encode(value: &Value) -> Vec<u8> {
+pub(crate) fn encode(value: &Value) -> Vec<u8> {
     let (tag, bytes) = match value {
         Value::Null => (0, Vec::new()),
         Value::Integer(value) => (1, value.to_le_bytes().to_vec()),

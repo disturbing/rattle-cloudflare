@@ -1,11 +1,17 @@
-//! Cloudflare Workers for Rattle: the request, the response, variables, KV, R2, D1 and fetch.
+//! Cloudflare Workers for Rattle: requests, cron events, queues, Durable Objects, variables, KV, R2, D1 and fetch.
 //! Calls block; the host suspends the program while it waits. `runtime/host.mjs` has the format.
 
 mod d1;
+mod events;
+mod objects;
+mod queues;
 mod r2;
 mod wire;
 
 pub use d1::{D1, Rows, Value};
+pub use events::{Scheduled, Worker, serve};
+pub use objects::{DurableObjects, ObjectContext};
+pub use queues::{Batch, Message, Queue};
 pub use r2::{Object, R2};
 
 /// Why the host refused a call, in its words.
@@ -100,11 +106,51 @@ impl Kv {
     }
 }
 
+/// Another Worker, by the name of its service binding.
+pub struct Service {
+    binding: String,
+}
+
+impl Service {
+    pub fn new(binding: &str) -> Service {
+        Service { binding: String::from(binding) }
+    }
+
+    pub fn fetch(&self, request: &Request) -> Result<Response, Error> {
+        let mut fields = vec![self.binding.as_bytes()];
+        push_request(&mut fields, request);
+        response(wire::call(12, &fields[..])?)
+    }
+}
+
 /// Sends a request, and waits for the whole response.
 pub fn fetch(request: &Request) -> Result<Response, Error> {
-    let mut fields: Vec<&[u8]> = vec![request.method.as_bytes(), request.url.as_bytes(), &request.body[..]];
-    push_headers(&mut fields, &request.headers);
-    let reply = wire::call(5, &fields[..])?;
+    let mut fields = Vec::new();
+    push_request(&mut fields, request);
+    response(wire::call(5, &fields[..])?)
+}
+
+/// Sends all the requests at the same time, and waits for every response. They are in the requests' order.
+pub fn fetch_all(requests: &[Request]) -> Result<Vec<Result<Response, Error>>, Error> {
+    let mut calls = Vec::new();
+    for request in requests.iter() {
+        let mut fields = Vec::new();
+        push_request(&mut fields, request);
+        calls.push(wire::encode(5, &fields[..]));
+    }
+    let mut responses = Vec::new();
+    for reply in wire::call_all(&calls)?.into_iter() {
+        responses.push(match reply {
+            Ok(reply) => response(reply),
+            Err(error) => Err(error),
+        });
+    }
+    Ok(responses)
+}
+
+type Fields = std::vec::IntoIter<Vec<u8>>;
+
+fn response(reply: Option<Vec<Vec<u8>>>) -> Result<Response, Error> {
     let mut reply = reply.unwrap_or(Vec::new()).into_iter();
     let status = match text(reply.next()).parse::<u16>() {
         Ok(status) => status,
@@ -114,18 +160,18 @@ pub fn fetch(request: &Request) -> Result<Response, Error> {
     Ok(Response { status, headers: headers(reply), body })
 }
 
-/// Answers the request that this program was started for.
-pub fn serve(handler: fn(Request) -> Response) {
-    let fields = wire::call(0, &[]).expect("the host gives the request");
-    let mut fields = fields.unwrap_or(Vec::new()).into_iter();
+fn request(mut fields: Fields) -> Request {
     let method = text(fields.next());
     let url = text(fields.next());
     let body = fields.next().unwrap_or(Vec::new());
-    let response = handler(Request { method, url, headers: headers(fields), body });
-    let status = response.status.to_string();
-    let mut fields: Vec<&[u8]> = vec![status.as_bytes(), &response.body[..]];
-    push_headers(&mut fields, &response.headers);
-    wire::call(1, &fields[..]).expect("the host takes the response");
+    Request { method, url, headers: headers(fields), body }
+}
+
+fn push_request<'a>(fields: &mut Vec<&'a [u8]>, request: &'a Request) {
+    fields.push(request.method.as_bytes());
+    fields.push(request.url.as_bytes());
+    fields.push(&request.body[..]);
+    push_headers(fields, &request.headers);
 }
 
 fn text(field: Option<Vec<u8>>) -> String {
@@ -135,7 +181,7 @@ fn text(field: Option<Vec<u8>>) -> String {
     }
 }
 
-fn headers(mut fields: std::vec::IntoIter<Vec<u8>>) -> Headers {
+fn headers(mut fields: Fields) -> Headers {
     let mut headers = Vec::new();
     while let Some(name) = fields.next() {
         headers.push((text(Some(name)), text(fields.next())));

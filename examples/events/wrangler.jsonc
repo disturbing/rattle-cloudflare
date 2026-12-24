@@ -1,0 +1,15 @@
+{
+  "name": "rattle-events",
+  "main": "build/shim.mjs",
+  "compatibility_date": "2026-12-17",
+  "triggers": { "crons": ["0 * * * *"] },
+  "durable_objects": { "bindings": [{ "name": "COUNTERS", "class_name": "Counter" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Counter"] }],
+  // Not real resources: `wrangler dev` keeps its own. Put yours here before a deploy.
+  "kv_namespaces": [{ "binding": "SEEN", "id": "00000000000000000000000000000000" }],
+  "queues": {
+    "producers": [{ "binding": "JOBS", "queue": "rattle-jobs" }],
+    "consumers": [{ "queue": "rattle-jobs" }]
+  },
+  "services": [{ "binding": "OTHER", "service": "rattle-kv-json" }]
+}

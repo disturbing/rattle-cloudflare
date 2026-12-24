@@ -1,0 +1,89 @@
+//! Durable Objects: calling one, and being one.
+
+use crate::d1::{self, Rows, Value};
+use crate::events::respond;
+use crate::{Error, Fields, Request, Response, push_request, request, response, text, wire};
+
+/// A namespace of Durable Objects, by the name of its binding.
+pub struct DurableObjects {
+    binding: String,
+}
+
+impl DurableObjects {
+    pub fn new(binding: &str) -> DurableObjects {
+        DurableObjects { binding: String::from(binding) }
+    }
+
+    /// Sends a request to the object of this name. It is made if there is none.
+    pub fn fetch(&self, name: &str, request: &Request) -> Result<Response, Error> {
+        let mut fields = vec![self.binding.as_bytes(), name.as_bytes()];
+        push_request(&mut fields, request);
+        response(wire::call(13, &fields[..])?)
+    }
+}
+
+pub(crate) struct Class {
+    pub name: String,
+    pub fetch: fn(&ObjectContext, Request) -> Response,
+    pub alarm: fn(&ObjectContext) -> Result<(), Error>,
+}
+
+/// The Durable Object that is running, with its storage. Nothing else of it lasts between two events.
+pub struct ObjectContext {
+    /// The name that it was called by, or its id if the runtime doesn't give that.
+    pub name: String,
+}
+
+impl ObjectContext {
+    pub fn get(&self, key: &str) -> Result<Option<Vec<u8>>, Error> {
+        match wire::call(14, &[key.as_bytes()])? {
+            Some(fields) => Ok(fields.into_iter().next()),
+            None => Ok(None),
+        }
+    }
+
+    pub fn put(&self, key: &str, value: &[u8]) -> Result<(), Error> {
+        wire::call(15, &[key.as_bytes(), value])?;
+        Ok(())
+    }
+
+    pub fn delete(&self, key: &str) -> Result<(), Error> {
+        wire::call(16, &[key.as_bytes()])?;
+        Ok(())
+    }
+
+    /// Runs a statement on the object's own SQLite database. The values are bound to its `?`s.
+    pub fn sql(&self, sql: &str, values: &[Value]) -> Result<Rows, Error> {
+        let mut encoded = Vec::new();
+        for value in values.iter() {
+            encoded.push(d1::encode(value));
+        }
+        let mut fields = vec![sql.as_bytes()];
+        for value in encoded.iter() {
+            fields.push(&value[..]);
+        }
+        d1::rows(wire::call(17, &fields[..])?.unwrap_or(Vec::new()))
+    }
+
+    /// Runs the alarm handler at this time, in milliseconds since 1970. An object has one alarm.
+    pub fn set_alarm(&self, time: u64) -> Result<(), Error> {
+        wire::call(18, &[time.to_string().as_bytes()])?;
+        Ok(())
+    }
+}
+
+pub(crate) fn run(classes: &Vec<Class>, mut event: Fields) -> Result<(), Error> {
+    let class = text(event.next());
+    let context = ObjectContext { name: text(event.next()) };
+    let kind = text(event.next());
+    for candidate in classes.iter() {
+        if candidate.name == class {
+            if kind == "alarm" {
+                return (candidate.alarm)(&context);
+            }
+            respond(&(candidate.fetch)(&context, request(event)));
+            return Ok(());
+        }
+    }
+    Err(Error(format!("this Worker has no Durable Object {class}")))
+}
