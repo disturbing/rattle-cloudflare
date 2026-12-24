@@ -1,0 +1,6 @@
+{
+  "name": "rattle-trial-bench-go",
+  "main": "build/worker.mjs",
+  "compatibility_date": "2026-12-17",
+  "kv_namespaces": [{ "binding": "BENCH", "id": "00000000000000000000000000000000" }]
+}

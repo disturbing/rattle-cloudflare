@@ -1,3 +1,10 @@
 node_modules/
 build/
 .wrangler/
+bench/*/dist/
+bench/rust/target/
+bench/.cache/
+bench/python/python_modules/
+bench/python/.venv-workers/
+bench/.live.json
+bench/*/.live.jsonc

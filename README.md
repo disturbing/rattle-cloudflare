@@ -20,52 +20,138 @@ fn handle(request: Request) -> Response {
 }
 ```
 
-## Start a project
+[Get started](#get-started) · [What is covered](#what-is-covered) · [Backlog](#backlog) · [Performance](#performance) · [Guide](#guide) ·
+[How it works](#how-it-works) · [Work on this repository](#work-on-this-repository)
+
+## Get started
+
+You need Node 22.19 or later, and a Mac with Apple silicon or x86-64 Linux with AVX2. On Windows and other computers, Docker has to be
+running too. While this repository is private, your Git also needs access to it.
+
+**1. Make a project and run it.**
 
 ```sh
 npx github:disturbing/rattle-cloudflare init my-worker
 cd my-worker
 npm install
-npm run dev       # compiles, runs it here, and does so again after every change in src
+npm run dev
+```
+
+The first build downloads the compiler (116 MB unpacked on a Mac) and can take half a minute. Open the address after `Ready on`: it says
+`Hello from Rattle!`.
+
+**2. Change `src/main.rs`.** Save, and ask again. A change is live in 1 to 3 seconds without a restart, and what is in KV, D1 and Durable Objects
+stays. Open WebSockets close. While the code doesn't compile, every answer has the compiler's message:
+
+```text
+error: `Request` has no method `pathh` in scope
+ --> src/main.rs:8:19
+```
+
+**3. Add a binding.** Make a KV namespace with `npx wrangler kv namespace create USERS`, and put it in `wrangler.jsonc`, which has a
+commented example of each common binding. Then use it by its name: `Kv::new("USERS").get("ada")?`.
+
+**4. Deploy.**
+
+```sh
+npx wrangler login    # once
 npm run deploy
 ```
 
-Wrangler runs the compiler itself, through `build.command` in `wrangler.jsonc`. A change shows up in some seconds without
-a restart, and what is in KV, D1 and Durable Objects stays. Open WebSockets close. While the code doesn't compile, every answer has the
-compiler's message. For `wrangler dev` the module isn't optimized, so it builds faster and is larger and slower.
+Wrangler prints the address. A new Worker can take some seconds to answer everywhere. With several Cloudflare accounts, set
+`CLOUDFLARE_ACCOUNT_ID`.
 
-The project has a skill that teaches coding agents to write Rattle Workers, in `.claude/skills` and `.agents/skills`. Cloudflare's own skills,
-for its products, are separate: `npx skills add https://github.com/cloudflare/skills`.
+| In the project | |
+|---|---|
+| `src/main.rs` | The Worker |
+| `wrangler.jsonc` | Its name, its bindings, and the command that Wrangler runs to compile it |
+| `AGENTS.md`, `.claude/skills`, `.agents/skills` | Teach coding agents to write Rattle Workers. Cloudflare's own skills are separate: `npx skills add https://github.com/cloudflare/skills` |
+| `build/` | Made by the compiler. Don't edit it |
+
+**Coming from Rust:** traits, generics, closures, iterators, `?`, `format!`, `derive` and `HashMap` work as you know them. There are no crates,
+and no `async`: calls block, while other requests go on. Name files `.rs`.
 
 Wrangler and `cf` can't start from another's template, so `init` is a command of this package.
 
-## Try it
+## What is covered
 
+**Live** was tried by hand on Cloudflare, **workerd** is tested on every change in Cloudflare's own runtime, and **stand-in** is tested against an
+imitation of the service. **Untested** should work by its documentation, but nobody has tried it.
 
-| Needs | Minimum | Tested with |
+| Events | How | Tested |
 |---|---|---|
-| **workerd** | **1.20250521.0** (21 May 2025), the first with JSPI | 1.20250521.0 and 1.20261217.1 |
-| `compatibility_date` | `2025-05-21`, so that an older workerd refuses to start | `2026-12-17` |
-| Wrangler | any with that workerd or a later one | 4.177.0 |
-| Node, for building | 22.19.0, as Wrangler | 22.19.0 and 26 |
+| Requests, whole or streamed | `.fetch`, `.fetch_streamed` | workerd, live |
+| Cron, queues, email, tail | `.scheduled`, `.queue`, `.email`, `.tail` | workerd; cron and queues: live |
+| Durable Objects: requests, alarms, WebSockets | `.object`, `.websocket` | workerd, live |
+| Workflows | `.workflow` | workerd, live |
+| Methods for other Workers (RPC) | `.method`, `.object_method` | workerd, live |
+| Work after the answer (`waitUntil`) | `wait_until`, `Response::then` | workerd, live |
 
-Workers deployed to Cloudflare always run on a new enough workerd. The minimum matters for local and self-hosted ones.
+| Bindings and calls | How | Tested |
+|---|---|---|
+| KV, R2, D1, queues, Durable Objects, service bindings, variables, secrets | `Kv`, `R2`, `D1`, `Queue`, `DurableObjects`, `Service`, `variable` | workerd, live |
+| Workflows | `Workflows` starts and asks; `Steps` does steps, retries, sleeps, waits for events | workerd, live |
+| Methods of other Workers and of Durable Objects, and serving them (RPC) | `Binding`, `DurableObjects::call`, `Worker::method`, `Worker::object_method` | workerd, live |
+| Workers AI, AI Gateway | `Ai`: `run`, `run_streamed`, `gateway` | stand-in, live |
+| Vectorize, Images | `Binding` | live: upsert, query and get; size and format, and making one smaller |
+| Cache, rate limits, static assets | `Cache`, `RateLimit`, `Service` | workerd; cache and rate limits: live; assets: stand-in |
+| Workers for Platforms | `Dispatch` | stand-in |
+| TCP, WebSockets to and from other servers | `Tcp`, `WebSocket` | workerd, live |
+| Analytics Engine, version metadata | `Binding` | workerd |
+| Hyperdrive | `Tcp::hyperdrive`: a connection only, as there is no Postgres or MySQL client yet | untested |
+| mTLS certificates, VPC services | `Service`, as they have only `fetch` | untested |
+| AI Search, Stream, Browser, email sending, Pipelines, K2, Secrets Store, Flagship, and others | `Binding`, by the names in Cloudflare's documentation | untested |
 
-The compiler runs directly on Macs with Apple silicon and on x86-64 Linux with AVX2. On Windows and other computers it runs in Docker for now.
-`RATTLE_CLOUDFLARE_DOCKER=1` uses Docker anywhere.
+`Binding` calls any method that takes and gives JSON, bytes, streams or responses:
 
-```sh
-npm install
-npm test                # builds the examples and tests them in workerd
-npm run dev             # wrangler dev
-npm run deploy:check    # wrangler deploy --dry-run
+```rust
+let matches = Binding::new("INDEX").call("query", vec![vector, options]).json()?;
 ```
 
-`rattle-cloudflare build src/main.rs --out build` writes `app.wasm`, `host.mjs` and `shim.mjs`. Point `main` in
-`wrangler.jsonc` at `build/shim.mjs`, and `wrangler dev` and `wrangler deploy` work as for any Worker. Wrangler can also run the
-build itself, through its `build.command`.
+It can't pass a function, so an API that takes a callback needs support of its own, as Workflows have.
 
-## Other events
+## Backlog
+
+In about this order. None of it is done yet.
+
+| | What | Why |
+|---|---|---|
+| Next | `request.cf` (a visitor's country, city and more), `redirect: "manual"` | Small, and login flows need the second |
+| Next | Faster edits in `npm run dev` | Each is a full build now. It needs a compiler from `disturbing/rattle` that keeps running and rebuilds only what changed |
+| Next | Trying the untested bindings live | See above |
+| Then | Our own WebAssembly backend | The present one is interim. The new one is in `disturbing/rattle`, not merged yet |
+| Then | Less time for each request, and faster JSON | Where Rattle is furthest behind: see [Performance](#performance) |
+| Then | Proofs | Nothing in this repository is proved yet |
+| Later | Windows, Intel Macs and ARM Linux without Docker | |
+| Later | `passThroughOnException`, streamed R2 objects, HTMLRewriter, Workflow rollbacks, `connect` and streaming tail handlers | |
+| Later | Functions and `RpcTarget`s over RPC, bytes inside JSON results | |
+| Later | Worker Loaders, Containers, a Postgres or MySQL client for Hyperdrive | |
+
+**Never, as Workers lack them:** threads and raw system sockets.
+
+## Performance
+
+The same Worker in five languages, on one computer. Lower is better. The code, every sample and how to run it again are in
+[`bench`](bench/README.md).
+
+| ms of CPU for a request | hello | kv | json | primes | mandelbrot | Upload, gzipped |
+|---|--:|--:|--:|--:|--:|--:|
+| JavaScript | 0.05 | 0.10 | 0.15 | 3.60 | 2.07 | 1 KiB |
+| **Rattle** | 0.15 | 0.24 | 0.79 | 7.79 | 2.28 | 73 KiB |
+| Rust | 0.07 | 0.15 | 0.21 | 2.71 | 2.19 | 82 KiB |
+| Go (TinyGo) | 1.60 | 1.25 | 3.12 | 4.92 | 3.37 | 564 KiB |
+| Python | 0.50 | 0.88 | 1.25 | 180 | 195 | 39 KiB |
+
+- **Computation:** close to JavaScript and Rust in floating point. In the sieve, 2.2 times JavaScript's time and 2.9 times Rust's.
+- **Each request** costs about 0.1 ms more than in JavaScript or Rust, before any work.
+- **JSON is the weak spot:** 5 times JavaScript's time and 4 times Rust's.
+- **Go and Python:** Rattle needs less CPU time than both, except that Go's sieve is faster.
+
+So today Rattle on Workers isn't the choice for speed. The [backlog](#backlog) has what should change that.
+
+## Guide
+
+### Other events
 
 `serve` is for a Worker that only answers requests. `Worker` takes a handler for each kind of event:
 
@@ -83,7 +169,7 @@ fn main() {
 There are also `.workflow("Order", order)`, `.email(receive)`, `.tail(watch)`, `.websocket(..)` for a Durable Object, and
 `.fetch_streamed(handle)`, which gives a request's body in parts.
 
-## Methods for other Workers (RPC)
+### Methods for other Workers (RPC)
 
 ```rust
 fn main() {
@@ -108,7 +194,7 @@ object with `DurableObjects::new("COUNTERS").call("name", "increment", vec![..])
 
 Functions and objects with methods of their own (`RpcTarget`) can't be passed either way, and bytes inside a JSON result become lists of numbers.
 
-## Work after the answer (`waitUntil`)
+### Work after the answer (`waitUntil`)
 
 ```rust
 wait_until(log_visit, path.as_bytes().to_vec());   // anywhere: a request, a method, a cron, a helper
@@ -121,36 +207,20 @@ Response::text(202, "accepted").then(send_mail, body)
   between any two calls: put writes that belong together after a `wait_until`, or in it. `.then` starts to count at the response.
 - Cloudflare stops the work 30 seconds after the response, or after the client left. Send what is longer, or must not be lost, to a `Queue`.
 
-## Names for the build
+### Names for the build
 
 Name the class of each Durable Object and Workflow to the build as well, with `--object Counter` and `--workflow Order`. Every event starts from the same clean state, so what an
 object has to remember goes in its storage. [`examples/events`](examples/events/src/main.rs) has all of these, and
 [`examples/chat`](examples/chat/src/main.rs) has WebSockets, and [`examples/platform`](examples/platform/src/main.rs) has the rest.
 
-## Bindings
+## Good to know
 
-| What | How | Tested |
-|---|---|---|
-| KV, R2, D1, queues, Durable Objects, service bindings, variables, secrets | `Kv`, `R2`, `D1`, `Queue`, `DurableObjects`, `Service`, `variable` | in workerd |
-| Workflows | `Workflows` starts and asks; `Steps` does steps, retries, sleeps, waits for events | in workerd |
-| Methods of other Workers and of Durable Objects, and serving them (RPC) | `Binding`, `DurableObjects::call`, `Worker::method`, `Worker::object_method` | in workerd, and by hand on Cloudflare |
-| Workers AI, AI Gateway | `Ai`: `run`, `run_streamed`, `gateway` | against a stand-in, and by hand on Cloudflare |
-| Vectorize, Images | `Binding` | by hand on Cloudflare: upsert, query and get; size and format, and making one smaller |
-| Cache, rate limits, static assets | `Cache`, `RateLimit`, `Service` | in workerd; assets against a stand-in |
-| Workers for Platforms | `Dispatch` | against a stand-in |
-| TCP, WebSockets to and from other servers | `Tcp`, `WebSocket` | in workerd |
-| Analytics Engine, version metadata | `Binding` | in workerd |
-| Hyperdrive | `Tcp::hyperdrive`: a connection only, as there is no Postgres or MySQL client yet | no |
-| mTLS certificates, VPC services | `Service`, as they have only `fetch` | no |
-| AI Search, Stream, Browser, email sending, Pipelines, K2, Secrets Store, Flagship, and others | `Binding`, by the names in Cloudflare's documentation | no |
-
-`Binding` calls any method that takes and gives JSON, bytes, streams or responses:
-
-```rust
-let matches = Binding::new("INDEX").call("query", vec![vector, options]).json()?;
-```
-
-It can't pass a function, so an API that takes a callback needs support of its own, as Workflows have.
+- **D1 numbers** pass through JavaScript: an integer beyond 2^53 is refused, and a whole `REAL` such as 2.0 comes back as an integer.
+- **Memory:** an isolate has 128 MB for all its requests. Each running request's instance has a stack of 1 MiB (`--stack-size`) and a heap.
+- **Checked as it runs.** A wrong index or an overflow ends the request with a 500, as code is in Rattle's Rust dialect. The build refuses a
+  `.rt` file without `#![dialect(Rust)]`, where they would go unnoticed.
+- **Not proved.** The backend is an interim, unproved one (rattle-wasm 0.1.0, by its own authors, Apache-2.0), and `wasm-opt` and
+  the host are unproved too. The plan is a proved backend in `disturbing/rattle`.
 
 ## How it works
 
@@ -164,17 +234,30 @@ It can't pass a function, so an API that takes a callback needs support of its o
 `toolchain.json` pins the compiler, the library and the WebAssembly backend by SHA-256. All come from releases of
 `disturbing/rattle`. Only `bin/compile.sh` knows which backend it is.
 
-## Status
+## Work on this repository
 
-- **Not yet:** functions and `RpcTarget`s over RPC, Worker Loaders, Containers, HTMLRewriter, Workflow
-  rollbacks, `request.cf`, `redirect: "manual"`, `passThroughOnException`, streamed R2 objects, `connect` and streaming tail handlers.
-- **Never, as Workers lack them:** threads and raw system sockets.
-- **D1 numbers** pass through JavaScript: an integer beyond 2^53 is refused, and a whole `REAL` such as 2.0 comes back as an integer.
-- **Memory:** an isolate has 128 MB for all its requests. Each running request's instance has a stack of 1 MiB (`--stack-size`) and a heap.
-- **Checked as it runs.** A wrong index or an overflow ends the request with a 500, as code is in Rattle's Rust dialect. The build refuses a
-  `.rt` file without `#![dialect(Rust)]`, where they would go unnoticed.
-- **Not proved.** The backend is an interim, unproved one (rattle-wasm 0.1.0, by its own authors, Apache-2.0), and `wasm-opt` and
-  the host are unproved too. The plan is a proved backend in `disturbing/rattle`.
+```sh
+npm install
+npm test                # builds the examples and tests them in workerd
+npm run dev             # wrangler dev, with examples/kv-json
+npm run deploy:check    # wrangler deploy --dry-run
+```
+
+| Needs | Minimum | Tested with |
+|---|---|---|
+| **workerd** | **1.20250521.0** (21 May 2025), the first with JSPI | 1.20250521.0 and 1.20261217.1 |
+| `compatibility_date` | `2025-05-21`, so that an older workerd refuses to start | `2026-12-17` |
+| Wrangler | any with that workerd or a later one | 4.177.0 |
+| Node, for building | 22.19.0, as Wrangler | 22.19.0 and 26 |
+
+Workers deployed to Cloudflare always run on a new enough workerd. The minimum matters for local and self-hosted ones.
+
+The compiler runs directly on Macs with Apple silicon and on x86-64 Linux with AVX2. On Windows and other computers it runs in Docker for now.
+`RATTLE_CLOUDFLARE_DOCKER=1` uses Docker anywhere.
+
+`rattle-cloudflare build src/main.rs --out build` writes `app.wasm`, `host.mjs` and `shim.mjs`. Point `main` in `wrangler.jsonc` at
+`build/shim.mjs`, and `wrangler dev` and `wrangler deploy` work as for any Worker. The template has Wrangler run the build itself, through
+`build.command`. For `wrangler dev` the module isn't optimized, so it builds faster and is larger and slower.
 
 ## License
 
