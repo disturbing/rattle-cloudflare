@@ -117,9 +117,9 @@ In about this order. None of it is done yet.
 | | What | Why |
 |---|---|---|
 | Next | `request.cf` (a visitor's country, city and more), `redirect: "manual"` | Small, and login flows need the second |
-| Next | Faster edits in `npm run dev` | Each is a full build now. It needs a compiler from `disturbing/rattle` that keeps running and rebuilds only what changed |
+| Next | Faster edits in `npm run dev` | Each is a full build now. The compiler in `disturbing/rattle` can keep running and compile only what changed; this repository doesn't use it yet |
 | Next | Trying the untested bindings live | See above |
-| Then | Our own WebAssembly backend | The present one is interim. The new one is in `disturbing/rattle`, not merged yet |
+| Then | Our own WebAssembly backend | The present one is interim. The new one is in `disturbing/rattle`; this repository doesn't use it yet |
 | Then | Less time for each request, and faster JSON | Where Rattle is furthest behind: see [Performance](#performance) |
 | Then | Proofs | Nothing in this repository is proved yet |
 | Later | Windows, Intel Macs and ARM Linux without Docker | |
