@@ -117,7 +117,7 @@ In about this order. None of it is done yet.
 | | What | Why |
 |---|---|---|
 | Next | `request.cf` (a visitor's country, city and more), `redirect: "manual"` | Small, and login flows need the second |
-| Next | Faster edits in `npm run dev` | Each is a full build now. The compiler in `disturbing/rattle` can keep running and compile only what changed; this repository doesn't use it yet |
+| Next | Faster edits in `npm run dev` | Each is a full build now. The compiler in `disturbing/rattle` can now compile only what changed, but it still makes the whole module again, so in a test an edit took as long as now, about 2 s on a busy Mac. That part has to become incremental first |
 | Next | Trying the untested bindings live | See above |
 | Then | Our own WebAssembly backend | The present one is interim. The new one is in `disturbing/rattle`; this repository doesn't use it yet |
 | Then | Less time for each request, and faster JSON | Where Rattle is furthest behind: see [Performance](#performance) |
@@ -131,23 +131,25 @@ In about this order. None of it is done yet.
 
 ## Performance
 
-The same Worker in five languages, on one computer. Lower is better. The code, every sample and how to run it again are in
-[`bench`](bench/README.md).
+The same Worker in five languages, on Cloudflare: the median CPU time that it recorded, in whole milliseconds, from 35 to 109 requests for each cell.
+Lower is better.
 
-| ms of CPU for a request | hello | kv | json | primes | mandelbrot | Upload, gzipped |
-|---|--:|--:|--:|--:|--:|--:|
-| JavaScript | 0.05 | 0.10 | 0.15 | 3.60 | 2.07 | 1 KiB |
-| **Rattle** | 0.15 | 0.24 | 0.79 | 7.79 | 2.28 | 73 KiB |
-| Rust | 0.07 | 0.15 | 0.21 | 2.71 | 2.19 | 82 KiB |
-| Go (TinyGo) | 1.60 | 1.25 | 3.12 | 4.92 | 3.37 | 564 KiB |
-| Python | 0.50 | 0.88 | 1.25 | 180 | 195 | 39 KiB |
+| ms of CPU for a request | hello | kv | json | primes | mandelbrot | Upload, gzipped | Startup |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| JavaScript | < 1 | < 1 | < 1 | 8 | 3 | 1 KiB | not stated |
+| **Rattle** | 2 | 1 | 4 | 12 | 5 | 73 KiB | 4 ms |
+| Rust | < 1 | 1 | 1 | 4 | 3 | 82 KiB | 6 ms |
+| Go (TinyGo) | 6 | 6 | 12 | 13 | 8 | 564 KiB | 8 ms |
+| Python | 4 | 4 | 9 | 306 | 307 | 32 KiB | 502 ms |
 
-- **Computation:** close to JavaScript and Rust in floating point. In the sieve, 2.2 times JavaScript's time and 2.9 times Rust's.
-- **Each request** costs about 0.1 ms more than in JavaScript or Rust, before any work.
-- **JSON is the weak spot:** 5 times JavaScript's time and 4 times Rust's.
-- **Go and Python:** Rattle needs less CPU time than both, except that Go's sieve is faster.
+- **Rattle is slower than JavaScript and Rust today,** by 1 to 4 ms a request here, and by 8 ms against Rust in `primes`. Its slowest requests
+  stand out more: 1 in 10 took over 20 ms in `hello`, `json` and `primes`.
+- **JSON is the weak spot** for work that most Workers do.
+- **Floating point is the closest:** within 2 ms of both.
+- **It needs less CPU time than TinyGo and Python,** but `primes` is about even with TinyGo.
 
-So today Rattle on Workers isn't the choice for speed. The [backlog](#backlog) has what should change that.
+CPU time is not the time until the answer, where the network counts most. The [backlog](#backlog) has what should make Rattle faster. Finer
+figures from one computer, every sample, the code, and how to run it again are in [`bench`](bench/README.md).
 
 ## Guide
 
