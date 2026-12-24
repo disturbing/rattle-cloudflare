@@ -99,6 +99,80 @@ const operations = {
   },
 };
 
+// A D1 value: a tag, then an i64, an f64, text or bytes.
+const NULL = 0, INTEGER = 1, REAL = 2, TEXT = 3, BLOB = 4;
+
+function decodeValue(field) {
+  const view = new DataView(field.buffer, field.byteOffset, field.length);
+  switch (field[0]) {
+    case NULL: return null;
+    case INTEGER: {
+      const value = view.getBigInt64(1, true), number = Number(value);
+      // D1 takes only numbers, so a larger integer would be stored as another one.
+      if (!Number.isSafeInteger(number)) throw new Error(`D1 can't hold the integer ${value} exactly`);
+      return number;
+    }
+    case REAL: return view.getFloat64(1, true);
+    case TEXT: return text(field.subarray(1));
+    case BLOB: return field.slice(1).buffer;
+    default: throw new Error(`a D1 value with the tag ${field[0]}`);
+  }
+}
+
+function encodeValue(value) {
+  if (value === null || value === undefined) return new Uint8Array([NULL]);
+  if (typeof value === 'number') {
+    const field = new Uint8Array(9), view = new DataView(field.buffer), whole = Number.isSafeInteger(value);
+    field[0] = whole ? INTEGER : REAL;
+    if (whole) view.setBigInt64(1, BigInt(value), true);
+    else view.setFloat64(1, value, true);
+    return field;
+  }
+  const [tag, bytes] = typeof value === 'string' ? [TEXT, encoder.encode(value)] : [BLOB, new Uint8Array(value)];
+  const field = new Uint8Array(1 + bytes.length);
+  field[0] = tag;
+  field.set(bytes, 1);
+  return field;
+}
+
+const statement = (env, [name, sql, ...values]) =>
+  binding(env, text(name), 'prepare').prepare(text(sql)).bind(...values.map(decodeValue));
+
+Object.assign(operations, {
+  // A variable or a secret, by name. One that is JSON is given as its text.
+  6: async ({ env }, [name]) => {
+    const value = Object.hasOwn(env, text(name)) ? env[text(name)] : undefined;
+    if (value === undefined) return [ABSENT, []];
+    if (typeof value === 'string') return [OK, [value]];
+    const isJson = value === null || typeof value !== 'object' || Array.isArray(value)
+      || Object.getPrototypeOf(value) === Object.prototype;
+    if (!isJson) throw new Error(`${text(name)} is a binding, not a variable`);
+    return [OK, [JSON.stringify(value)]];
+  },
+  // R2. An object: its bytes, then its content type, which may be empty.
+  7: async ({ env }, [name, key]) => {
+    const object = await binding(env, text(name), 'head').get(text(key));
+    if (object === null) return [ABSENT, []];
+    return [OK, [new Uint8Array(await object.arrayBuffer()), object.httpMetadata?.contentType ?? '']];
+  },
+  8: async ({ env }, [name, key, value, type]) => {
+    const httpMetadata = type.length > 0 ? { contentType: text(type) } : undefined;
+    await binding(env, text(name), 'head').put(text(key), value, { httpMetadata });
+    return [OK, []];
+  },
+  9: async ({ env }, [name, key]) => {
+    await binding(env, text(name), 'head').delete(text(key));
+    return [OK, []];
+  },
+  // D1. A query's rows: how many columns, their names, then each row's values.
+  10: async ({ env }, fields) => {
+    const [names, ...rows] = await statement(env, fields).raw({ columnNames: true });
+    return [OK, [String(names?.length ?? 0), ...(names ?? []), ...rows.flatMap((row) => row.map(encodeValue))]];
+  },
+  // A statement that gives no rows: how many it changed.
+  11: async ({ env }, fields) => [OK, [String((await statement(env, fields).run()).meta.changes)]],
+});
+
 async function perform(state, bytes) {
   try {
     const { operation, fields } = decodeCall(bytes);
