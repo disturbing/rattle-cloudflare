@@ -30,8 +30,14 @@ npm run dev       # compiles, runs it here, and does so again after every change
 npm run deploy
 ```
 
-Wrangler runs the compiler itself, through `build.command` in `wrangler.jsonc`. A change shows up without a restart, and what is in
-KV, D1 and Durable Objects stays. For `wrangler dev` the module isn't optimized, so it builds faster and is larger and slower.
+Wrangler runs the compiler itself, through `build.command` in `wrangler.jsonc`. A change shows up in some seconds without
+a restart, and what is in KV, D1 and Durable Objects stays. Open WebSockets close. While the code doesn't compile, every answer has the
+compiler's message. For `wrangler dev` the module isn't optimized, so it builds faster and is larger and slower.
+
+The project has a skill that teaches coding agents to write Rattle Workers, in `.claude/skills` and `.agents/skills`. Cloudflare's own skills,
+for its products, are separate: `npx skills add https://github.com/cloudflare/skills`.
+
+Wrangler and `cf` can't start from another's template, so `init` is a command of this package.
 
 ## Try it
 

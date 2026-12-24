@@ -8,4 +8,16 @@
   // Compiles src/main.rs. `wrangler dev` does it again after every change in src.
   // For a Durable Object or a Workflow, add its class here too: `--object Room` or `--workflow Order`.
   "build": { "command": "npx rattle-cloudflare build src/main.rs --out build", "watch_dir": "src" }
+
+  // What the Worker can use. Add a comma above, and take what you need. `wrangler dev` keeps its own local data for all but AI.
+  // "vars": { "GREETING": "hello" },
+  // "kv_namespaces": [{ "binding": "USERS", "id": "from: npx wrangler kv namespace create USERS" }],
+  // "d1_databases": [{ "binding": "DB", "database_name": "my-db", "database_id": "from: npx wrangler d1 create my-db" }],
+  // "r2_buckets": [{ "binding": "FILES", "bucket_name": "my-files" }],
+  // "queues": { "producers": [{ "binding": "JOBS", "queue": "my-jobs" }], "consumers": [{ "queue": "my-jobs" }] },
+  // "triggers": { "crons": ["0 * * * *"] },
+  // "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  // "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // "workflows": [{ "binding": "ORDERS", "name": "my-orders", "class_name": "Order" }],
+  // "ai": { "binding": "AI" }
 }
