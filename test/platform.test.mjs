@@ -40,6 +40,7 @@ let worker, seen, main, folder;
 before(async () => {
   folder = mkdtempSync(join(tmpdir(), 'rattle-cloudflare-'));
   worker = new Miniflare(convertV4MiniflareOptions({
+    unsafeTriggerHandlers: true,
     workflowsPersist: join(folder, 'workflows'),
     workers: [{
       name: 'main',
@@ -69,7 +70,7 @@ before(async () => {
           controller.close();
         },
       })),
-    }, { name: 'stand-ins', modules: true, script: standIns, compatibilityDate: '2026-12-17' }],
+    }, { name: 'stand-ins', modules: true, script: standIns, tails: ['main'], compatibilityDate: '2026-12-17' }],
   }));
   await worker.ready;
   seen = await worker.getKVNamespace('SEEN', 'main');
@@ -206,6 +207,20 @@ async function eventually(look, found) {
   throw new Error(`this never came; the last was ${JSON.stringify(value)}`);
 }
 const statusOf = async (id) => JSON.parse((await say(`/orders/${id}`))[1]);
+
+test('takes an email, and rejects one', async () => {
+  const send = (from, to) => ask(`/cdn-cgi/local/email?from=${from}&to=${to}`,
+    post(`From: <${from}>\r\nTo: <${to}>\r\nMessage-ID: <1@example.com>\r\nSubject: hi\r\n\r\nhéllo\r\n`));
+  assert.equal((await send('ada@example.com', 'bob@example.com')).status, 200);
+  assert.match(await seen.get('email:bob@example.com'), /Subject: hi\r\n\r\nhéllo\r\n$/);
+  assert.match(await (await send('spam@example.com', 'eve@example.com')).text(), /no spam/);
+  assert.equal(await seen.get('email:eve@example.com'), null);
+});
+
+test("takes another Worker's trace events", async () => {
+  await say('/asset');
+  assert.match(await eventually(() => seen.get('tail'), (script) => script !== null), /^"?\S+$/);
+});
 
 test('a Workflow retries a step, waits for an event, and gives its output', async () => {
   assert.deepEqual(await say('/orders/one', post('{"sku":"a"}')), [201, 'one']);

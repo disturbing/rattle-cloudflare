@@ -93,7 +93,8 @@ impl Response {
         response
     }
 
-    /// Writes the body in parts, which the client gets as they are written. After an error the client sees it as broken off.
+    /// Writes the body in parts, which the client gets as they are written. After an error it ends early, and on
+    /// Cloudflare the client can't tell: a body that must be whole has to say its length, or have an end of its own.
     pub fn written(
         status: u16,
         content_type: &str,

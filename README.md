@@ -23,8 +23,9 @@ fn handle(request: Request) -> Response {
 ## Start a project
 
 ```sh
-npm create cloudflare@latest -- my-worker --template disturbing/rattle-cloudflare/template --no-deploy
+npx github:disturbing/rattle-cloudflare init my-worker
 cd my-worker
+npm install
 npm run dev       # compiles, runs it here, and does so again after every change in src
 npm run deploy
 ```

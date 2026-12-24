@@ -1,8 +1,8 @@
 // Makes a project from the template, runs `wrangler dev` on it, and changes its code while that runs.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -13,9 +13,13 @@ const repository = fileURLToPath(new URL('../', import.meta.url));
 
 test('a project from the template runs, and takes a change without a restart', async (t) => {
   // Docker on macOS shares only some folders, by their real paths.
-  const project = realpathSync(mkdtempSync(join(tmpdir(), 'rattle-cloudflare-')));
-  t.after(() => rmSync(project, { recursive: true, force: true }));
-  cpSync(join(repository, 'template'), project, { recursive: true });
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'rattle-cloudflare-'))), project = join(folder, 'my-worker');
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const init = () => execFileSync(process.execPath, [join(repository, 'bin/rattle-cloudflare.mjs'), 'init', project], { stdio: 'pipe' });
+  init();
+  assert.throws(init, /isn't empty/);
+  for (const file of ['package.json', 'wrangler.jsonc']) assert.match(readFileSync(join(project, file), 'utf8'), /"name": "my-worker"/);
+  assert.match(readFileSync(join(project, '.gitignore'), 'utf8'), /^build\/$/m);
   // As `npm install` would, but with this repository's own version.
   const modules = join(project, 'node_modules');
   mkdirSync(join(modules, '.bin'), { recursive: true });

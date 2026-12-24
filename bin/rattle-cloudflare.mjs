@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,11 +25,32 @@ async function exportState(bytes) {
   }
 }
 
-const usage = 'usage: rattle-cloudflare build [ROOT.rs] [--out DIR] [--object CLASS]... [--workflow CLASS]... [--stack-size BYTES] [--no-optimize]';
+const usage = 'usage: rattle-cloudflare init FOLDER\n       rattle-cloudflare build [ROOT.rs] [--out DIR] [--object CLASS]... [--workflow CLASS]... [--stack-size BYTES] [--no-optimize]';
 const here = dirname(dirname(fileURLToPath(import.meta.url)));
 // The features that workerd has and that the backend emits. Not --all-features, which writes encodings V8 refuses.
 const features = ['bulk-memory', 'bulk-memory-opt', 'sign-ext', 'mutable-globals', 'nontrapping-float-to-int',
   'multivalue', 'simd', 'reference-types'].map((name) => `--enable-${name}`);
+
+// Makes a project from the template, named after its folder.
+function init(folder) {
+  const name = basename(folder);
+  if (!/^[a-z0-9]([a-z0-9-]{0,52}[a-z0-9])?$/.test(name)) {
+    console.error(`rattle-cloudflare: ${name}: use at most 54 lower-case letters, digits and dashes, as this is the Worker's name too`);
+    process.exit(2);
+  }
+  if (existsSync(folder) && readdirSync(folder).length > 0) {
+    console.error(`rattle-cloudflare: ${folder} isn't empty`);
+    process.exit(2);
+  }
+  cpSync(join(here, 'template'), folder, { recursive: true });
+  // npm would leave out a file that is called .gitignore.
+  renameSync(join(folder, 'gitignore'), join(folder, '.gitignore'));
+  for (const file of ['package.json', 'wrangler.jsonc']) {
+    const path = join(folder, file);
+    writeFileSync(path, readFileSync(path, 'utf8').replace('"name": "rattle-worker"', `"name": "${name}"`));
+  }
+  console.error(`rattle-cloudflare: made ${folder}. Next, in that folder: npm install, and npm run dev`);
+}
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -43,6 +64,10 @@ const { values, positionals } = parseArgs({
     optimize: { type: 'boolean', default: process.env.WRANGLER_COMMAND !== 'dev' },
   },
 });
+if (positionals[0] === 'init' && positionals.length === 2) {
+  init(resolve(positionals[1]));
+  process.exit(0);
+}
 if (positionals[0] !== 'build' || positionals.length > 2) {
   console.error(usage);
   process.exit(2);
