@@ -51,7 +51,8 @@ Wrangler and `cf` can't start from another's template, so `init` is a command of
 
 Workers deployed to Cloudflare always run on a new enough workerd. The minimum matters for local and self-hosted ones.
 
-On x86-64 Linux with AVX2 the compiler runs directly. Elsewhere it runs in Docker for now.
+The compiler runs directly on Macs with Apple silicon and on x86-64 Linux with AVX2. On Windows and other computers it runs in Docker for now.
+`RATTLE_CLOUDFLARE_DOCKER=1` uses Docker anywhere.
 
 ```sh
 npm install
