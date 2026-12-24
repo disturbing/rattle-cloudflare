@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rattle-worker",
+  "main": "build/shim.mjs",
+  // 2025-05-21 or later: a workerd that is too old for Rattle then refuses to start.
+  "compatibility_date": "2026-12-17",
+  "observability": { "enabled": true },
+  // Compiles src/main.rs. `wrangler dev` does it again after every change in src.
+  // For a Durable Object or a Workflow, add its class here too: `--object Room` or `--workflow Order`.
+  "build": { "command": "npx rattle-cloudflare build src/main.rs --out build", "watch_dir": "src" }
+}

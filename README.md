@@ -20,7 +20,21 @@ fn handle(request: Request) -> Response {
 }
 ```
 
+## Start a project
+
+```sh
+npx github:disturbing/rattle-cloudflare init my-worker
+cd my-worker
+npm install
+npm run dev       # compiles, runs it here, and does so again after every change in src
+npm run deploy
+```
+
+Wrangler runs the compiler itself, through `build.command` in `wrangler.jsonc`. A change shows up without a restart, and what is in
+KV, D1 and Durable Objects stays. For `wrangler dev` the module isn't optimized, so it builds faster and is larger and slower.
+
 ## Try it
+
 
 | Needs | Minimum | Tested with |
 |---|---|---|
@@ -59,9 +73,35 @@ fn main() {
 }
 ```
 
-Name each Durable Object's class to the build as well, with `--object Counter`. Every event starts from the same clean state, so what an
+There are also `.workflow("Order", order)`, `.email(receive)`, `.tail(watch)`, `.websocket(..)` for a Durable Object, and
+`.fetch_streamed(handle)`, which gives a request's body in parts.
+
+Name the class of each Durable Object and Workflow to the build as well, with `--object Counter` and `--workflow Order`. Every event starts from the same clean state, so what an
 object has to remember goes in its storage. [`examples/events`](examples/events/src/main.rs) has all of these, and
-[`examples/chat`](examples/chat/src/main.rs) has WebSockets.
+[`examples/chat`](examples/chat/src/main.rs) has WebSockets, and [`examples/platform`](examples/platform/src/main.rs) has the rest.
+
+## Bindings
+
+| What | How | Tested |
+|---|---|---|
+| KV, R2, D1, queues, Durable Objects, service bindings, variables, secrets | `Kv`, `R2`, `D1`, `Queue`, `DurableObjects`, `Service`, `variable` | in workerd |
+| Workflows | `Workflows` starts and asks; `Steps` does steps, retries, sleeps, waits for events | in workerd |
+| Workers AI, AI Gateway | `Ai`: `run`, `run_streamed`, `gateway` | against a stand-in |
+| Cache, rate limits, static assets | `Cache`, `RateLimit`, `Service` | in workerd; assets against a stand-in |
+| Workers for Platforms | `Dispatch` | against a stand-in |
+| TCP, WebSockets to and from other servers | `Tcp`, `WebSocket` | in workerd |
+| Analytics Engine, version metadata | `Binding` | in workerd |
+| Hyperdrive | `Tcp::hyperdrive`: a connection only, as there is no Postgres or MySQL client yet | no |
+| mTLS certificates, VPC services | `Service`, as they have only `fetch` | no |
+| Vectorize, AI Search, Images, Stream, Browser, email sending, Pipelines, K2, Secrets Store, Flagship, and others | `Binding`, by the names in Cloudflare's documentation | no |
+
+`Binding` calls any method that takes and gives JSON, bytes, streams or responses:
+
+```rust
+let matches = Binding::new("INDEX").call("query", vec![vector, options]).json()?;
+```
+
+It can't pass a function, so an API that takes a callback needs support of its own, as Workflows have.
 
 ## How it works
 
@@ -77,11 +117,8 @@ object has to remember goes in its storage. [`examples/events`](examples/events/
 
 ## Status
 
-- **Works:** requests and responses, work after a response (`Response::then`), cron events, queues (sending and taking),
-  Durable Objects (key-value and SQL storage, alarms, WebSockets that stay open while the object sleeps), service bindings,
-  `fetch` and several at once with `fetch_all`, KV and R2 `get`/`put`/`delete`/`list`, R2 ranges, D1 queries and batches,
-  variables and secrets, logs, the clock, random bytes.
-- **Not yet:** streaming bodies, WebSockets outside a Durable Object, RPC, Workers AI.
+- **Not yet:** methods that other Workers call by RPC (calling theirs works), Worker Loaders, Containers, HTMLRewriter, Workflow
+  rollbacks, streamed R2 objects, `connect` and streaming tail handlers.
 - **Never, as Workers lack them:** threads and raw system sockets.
 - **D1 numbers** pass through JavaScript: an integer beyond 2^53 is refused, and a whole `REAL` such as 2.0 comes back as an integer.
 - **Memory:** an isolate has 128 MB for all its requests. Each running request's instance has a stack of 1 MiB (`--stack-size`) and a heap.

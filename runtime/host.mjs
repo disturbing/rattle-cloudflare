@@ -7,6 +7,8 @@
 //   reply: u32 size of what follows, u8 status (0 ok, 1 absent, 2 error with a message), fields
 //   field: u32 size, bytes.  Integers are little-endian.
 
+import { connect } from 'cloudflare:sockets';
+
 // JSPI came with this release. Cloudflare's own servers are always newer; an old local install may not be.
 // package.json and the README state it too, and test/minimum.test.mjs runs exactly this one.
 export const MINIMUM_WORKERD = '1.20250521.0';
@@ -60,13 +62,14 @@ function headersFrom(fields) {
 }
 
 function binding(env, name, method) {
-  const found = env[name];
+  const found = Object.hasOwn(env, name) ? env[name] : undefined;
   if (typeof found?.[method] !== 'function') throw new Error(`no binding named ${name} has ${method}`);
   return found;
 }
 
-const incoming = async (request) =>
-  [request.method, request.url, new Uint8Array(await request.arrayBuffer()), ...flat(request.headers)];
+// With `streamed`, the program gets a stream's number for the body, and reads it in parts.
+const incoming = async (request, state, streamed) => [request.method, request.url,
+  streamed ? opened(state, request.body) : new Uint8Array(await request.arrayBuffer()), ...flat(request.headers)];
 
 const outgoing = ([method, url, body, ...headers]) =>
   [text(url), { method: text(method), headers: headersFrom(headers), body: body.length > 0 ? body : undefined }];
@@ -76,6 +79,107 @@ const received = async (state, reply) => {
   if (reply.webSocket) state.socket = reply.webSocket;
   return [OK, [String(reply.status), new Uint8Array(await reply.arrayBuffer()), ...flat(reply.headers)]];
 };
+
+// What the program holds open (streams, TCP connections, WebSockets), by a number that it is given.
+function hold(state, thing) {
+  state.held ??= new Map();
+  const id = String(state.held.size);
+  state.held.set(id, thing);
+  return id;
+}
+
+function held(state, id) {
+  const thing = state.held?.get(text(id));
+  if (!thing) throw new Error('nothing is open under this number');
+  return thing;
+}
+
+const opened = (state, stream) => hold(state, { stream, reader: null });
+const readerOf = (thing) => (thing.reader ??= thing.stream?.getReader());
+const writerOf = (state, id) => {
+  const writer = id.length > 0 ? held(state, id).writer : state.writer;
+  if (!writer) throw new Error('this is not open for writing');
+  return writer;
+};
+
+function heldSocket(state, socket) {
+  const thing = { socket, messages: [], waiting: null };
+  const take = (message) => {
+    if (thing.waiting) { thing.waiting(message); thing.waiting = null; } else thing.messages.push(message);
+  };
+  // Some compatibility dates give binary messages as a Blob otherwise.
+  try { socket.binaryType = 'arraybuffer'; } catch { /* An older workerd has only ArrayBuffers. */ }
+  socket.addEventListener('message', ({ data }) => take([typeof data === 'string' ? 'text' : 'bytes', messageBody(data)]));
+  socket.addEventListener('close', () => take(null));
+  socket.addEventListener('error', () => take(null));
+  socket.accept();
+  return hold(state, thing);
+}
+
+// Values between JSON and JavaScript. JSON has no bytes, streams, dates or responses, so an argument has a stand-in:
+// {"$bytes": 0} is the call's first blob, {"$stream": 0} a stream of it, and {"$date": 0} a time in milliseconds.
+const revive = (json, blobs) => JSON.parse(json, (_key, value) => {
+  if (value === null || typeof value !== 'object') return value;
+  if ('$bytes' in value) return blobs[value.$bytes];
+  if ('$stream' in value) return new Response(blobs[value.$stream]).body;
+  if ('$date' in value) return new Date(value.$date);
+  if ('$response' in value) return new Response(blobs[value.$response], { status: value.status, headers: value.headers });
+  return value;
+});
+
+const plain = (value) => JSON.stringify(value, (_key, inner) => {
+  if (typeof inner === 'bigint') return String(inner);
+  if (inner instanceof Map) return Object.fromEntries(inner);
+  if (inner instanceof ArrayBuffer) return [...new Uint8Array(inner)];
+  if (ArrayBuffer.isView(inner)) return [...inner];
+  return inner;
+}) ?? 'null';
+
+async function answer(state, value) {
+  if (value instanceof Response) return [OK, ['response', ...(await received(state, value))[1]]];
+  if (value instanceof ReadableStream) return [OK, ['stream', opened(state, value)]];
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return [OK, ['bytes', messageBody(value)]];
+  return [OK, ['json', plain(value)]];
+}
+
+const targets = {
+  binding: ({ env }, name) => {
+    if (!Object.hasOwn(env, name) || typeof env[name] === 'string') throw new Error(`no binding named ${name}`);
+    return env[name];
+  },
+  storage: (state) => inObject(state),
+  email: ({ email }) => {
+    if (!email) throw new Error('this event has no email');
+    return email;
+  },
+  cache: (_state, name) => (name === '' ? caches.default : caches.open(name)),
+};
+
+// A Workflow's step. The program does the work, so the step's callback waits until the program says how it went. The
+// engine may call it again, to retry, and may not call it at all, if it knows the result from before a restart.
+function beginStep(state, name, config) {
+  if (!state.step) throw new Error('only a Workflow has steps');
+  if (state.doing) throw new Error('a step is already being done');
+  const doing = state.doing = { news: [], wake: null, attempt: null };
+  const tell = (news) => { doing.news.push(news); doing.wake?.(); };
+  state.step.do(name, config, (context) => new Promise((resolve, reject) => {
+    tell({ resolve, reject, number: context?.attempt ?? 1 });
+  })).then((value) => tell({ value }), (error) => tell({ error }));
+  return nextOfStep(state);
+}
+
+async function nextOfStep(state) {
+  const { doing } = state;
+  while (doing.news.length === 0) await new Promise((resolve) => { doing.wake = resolve; });
+  const news = doing.news.shift();
+  if (news.resolve) {
+    doing.attempt = news;
+    return [OK, ['do', String(news.number)]];
+  }
+  state.doing = null;
+  if ('error' in news) throw news.error;
+  return [OK, ['done', String(news.value)]];
+}
 
 function inObject({ storage }) {
   if (!storage) throw new Error('only a Durable Object has this storage');
@@ -100,7 +204,7 @@ const kept = (socket) => socket.deserializeAttachment();
 // Each takes the call's fields, and gives the reply's status and fields.
 const operations = {
   // The event that the program was started for: its kind, then what that kind has.
-  0: async ({ event }) => [OK, await event()],
+  0: async (state, [streamed]) => [OK, await state.event(streamed !== undefined)],
   // The response: status, body, then header names and values.
   1: async (state, [status, body, ...headers]) => {
     if (state.response) throw new Error('the program has already responded');
@@ -288,6 +392,115 @@ Object.assign(operations, {
     await database.batch(statements);
     return [OK, []];
   },
+  // Any method of a binding, of the object's storage, of an email or of a cache: where, its name, the steps to the result
+  // as JSON ({"call": method, "args": [...]} or {"get": property}), then blobs. The reply is what kind it is, and it.
+  32: async (state, [where, name, steps, ...blobs]) => {
+    if (!Object.hasOwn(targets, text(where))) throw new Error('no such target');
+    let value = await targets[text(where)](state, text(name));
+    for (const { call, get, args = [] } of revive(text(steps), blobs)) {
+      if (value === null || value === undefined) throw new Error(`there is nothing to take ${call ?? get} of`);
+      if (call !== undefined && typeof value[call] !== 'function') throw new Error(`${text(name)} has no method ${call}`);
+      value = call === undefined ? await value[get] : await value[call](...args);
+    }
+    return answer(state, value);
+  },
+  // Streams and TCP connections: read a part, write one, and end. No number means the response's own body.
+  33: async (state, [id]) => {
+    const { done, value } = await readerOf(held(state, id))?.read() ?? { done: true };
+    return done ? [ABSENT, []] : [OK, [messageBody(value)]];
+  },
+  34: async (state, [id, bytes]) => {
+    await writerOf(state, id).write(bytes);
+    return [OK, []];
+  },
+  35: async (state, [id, why]) => {
+    const writer = writerOf(state, id);
+    if (id.length === 0) state.writer = null;
+    await (why ? writer.abort(new Error(text(why))) : writer.close());
+    return [OK, []];
+  },
+  // A response whose body is an open stream, or without a number, what the program writes from now on.
+  36: async (state, [status, id, ...headers]) => {
+    if (state.response) throw new Error('the program has already responded');
+    let body;
+    if (id.length > 0) {
+      const thing = held(state, id);
+      if (thing.reader) throw new Error('a part of this stream was already read');
+      body = thing.stream;
+    } else {
+      const { readable, writable } = new IdentityTransformStream();
+      body = readable;
+      state.writer = writable.getWriter();
+    }
+    state.response = new Response(body, { status: Number(text(status)), headers: headersFrom(headers) });
+    state.responded?.();
+    return [OK, []];
+  },
+  // As 5, but the reply's body is a stream's number.
+  37: async (state, fields) => {
+    const reply = await fetch(...outgoing(fields));
+    return [OK, [String(reply.status), opened(state, reply.body), ...flat(reply.headers)]];
+  },
+  // A TCP connection, to an address or through a Hyperdrive binding.
+  38: async (state, [where, address, secureTransport]) => {
+    const socket = text(where) === 'binding' ? binding(state.env, text(address), 'connect').connect()
+      : connect(text(address), { secureTransport: text(secureTransport), allowHalfOpen: true });
+    await socket.opened;
+    return [OK, [hold(state, { stream: socket.readable, reader: null, writer: socket.writable.getWriter() })]];
+  },
+  // WebSockets that last as long as this event: open one, or without a URL, take the request's. Then receive, send, close.
+  39: async (state, [url, ...headers]) => {
+    if (url.length > 0) {
+      const all = headersFrom(headers);
+      all.set('upgrade', 'websocket');
+      const { webSocket, status } = await fetch(text(url), { headers: all });
+      if (!webSocket) throw new Error(`the server answered ${status}, without a WebSocket`);
+      return [OK, [heldSocket(state, webSocket)]];
+    }
+    const { 0: client, 1: server } = new WebSocketPair();
+    state.socket = client;
+    return [OK, [heldSocket(state, server)]];
+  },
+  40: async (state, [id]) => {
+    const thing = held(state, id);
+    const message = thing.messages.length > 0 ? thing.messages.shift() : await new Promise((resolve) => { thing.waiting = resolve; });
+    if (message === null) thing.messages.push(null);
+    return message === null ? [ABSENT, []] : [OK, message];
+  },
+  41: async (state, [id, type, data]) => {
+    held(state, id).socket.send(text(type) === 'text' ? text(data) : data);
+    return [OK, []];
+  },
+  42: async (state, [id, code, reason]) => {
+    held(state, id).socket.close(Number(text(code)), text(reason));
+    return [OK, []];
+  },
+  // Workflows: begin a step, say how its work went (with a third field, not to be retried), wait, and give the result.
+  43: async (state, [name, config]) => beginStep(state, text(name), JSON.parse(text(config))),
+  44: async (state, [how, value, last]) => {
+    if (!state.doing?.attempt) throw new Error('no step is being done');
+    const { resolve, reject } = state.doing.attempt;
+    state.doing.attempt = null;
+    if (text(how) === 'ok') resolve(text(value));
+    else reject(last ? new state.NonRetryableError(text(value)) : new Error(text(value)));
+    return nextOfStep(state);
+  },
+  45: async ({ step }, [how, name, ...rest]) => {
+    if (!step) throw new Error('only a Workflow has steps');
+    if (text(how) === 'event') {
+      const [type, timeout] = rest.map(text);
+      return [OK, [plain((await step.waitForEvent(text(name), { type, timeout: Number(timeout) })).payload)]];
+    }
+    await (text(how) === 'until' ? step.sleepUntil(text(name), new Date(Number(text(rest[0])))) : step.sleep(text(name), Number(text(rest[0]))));
+    return [OK, []];
+  },
+  46: async (state, [json]) => {
+    state.output = JSON.parse(text(json));
+    return [OK, []];
+  },
+  // A request to a Worker of a dispatch namespace.
+  47: async (state, [name, worker, ...request]) =>
+    received(state, await binding(state.env, text(name), 'get').get(text(worker)).fetch(...outgoing(request))),
   // The handler gave an error.
   22: async (state, [why]) => {
     state.failure = text(why);
@@ -442,6 +655,8 @@ async function respond(module, state) {
   const responded = new Promise((resolve) => { state.responded = resolve; });
   const done = run(module, state).then(() => null, (error) => error);
   const error = await Promise.race([responded, done]);
+  // A body that the program was still writing when it failed must not look complete.
+  done.then((late) => state.writer?.abort(late ?? new Error('the program ended before the body did')).catch(() => {}));
   if (state.response) {
     state.context.waitUntil(done.then((late) => { if (late) log(late); }));
     return state.response;
@@ -457,8 +672,12 @@ function messageBody(body) {
 }
 
 export const createWorker = (module) => ({
-  fetch: (request, env, context) => respond(module, { env, context, event: async () => ['fetch', ...await incoming(request)] }),
-  // An error in these two is thrown on, so that Cloudflare records it, and sends the messages again.
+  fetch: (request, env, context) => {
+    const state = { env, context };
+    state.event = async (streamed) => ['fetch', ...await incoming(request, state, streamed)];
+    return respond(module, state);
+  },
+  // An error in one of these is thrown on, so that Cloudflare records it, and sends the messages again.
   scheduled: ({ cron, scheduledTime }, env) =>
     run(module, { env, event: async () => ['scheduled', cron, String(scheduledTime)] }),
   queue: ({ queue, messages }, env) => run(module, {
@@ -467,7 +686,28 @@ export const createWorker = (module) => ({
     event: async () =>
       ['queue', queue, ...messages.flatMap(({ id, attempts, body }) => [id, String(attempts), messageBody(body)])],
   }),
+  email: (email, env) => run(module, {
+    env,
+    email,
+    event: async () =>
+      ['email', email.from, email.to, new Uint8Array(await new Response(email.raw).arrayBuffer()), ...flat(email.headers)],
+  }),
+  tail: (events, env) => run(module, { env, event: async () => ['tail', plain(events)] }),
 });
+
+/** The class of a Workflow, whose handler the program has under this name. */
+export const createWorkflow = ({ WorkflowEntrypoint, NonRetryableError }, module, name) => class extends WorkflowEntrypoint {
+  async run({ payload, timestamp, instanceId }, step) {
+    const state = {
+      env: this.env,
+      step,
+      NonRetryableError,
+      event: async () => ['workflow', name, instanceId, String(timestamp.getTime()), plain(payload)],
+    };
+    await run(module, state);
+    return state.output;
+  }
+};
 
 /** The class of a Durable Object, whose handlers the program has under this name. */
 export const createObject = (module, name) => class {

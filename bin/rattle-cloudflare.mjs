@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import binaryen from 'binaryen';
 import { pins, toolchain } from './toolchain.mjs';
 
 // Exports the module's mutable globals, so that the host can put a finished instance back as it was when new, and reuse it.
 // That needs memory and globals to be all that a program can change, so a module that changes more is left as it is.
-function exportState(bytes) {
+async function exportState(bytes) {
+  const { default: binaryen } = await import('binaryen');
   const module = binaryen.readBinary(bytes);
   try {
     if (/\b(table\.(set|grow|fill|copy|init)|(data|elem)\.drop)\b/.test(module.emitText())) return bytes;
@@ -24,11 +25,32 @@ function exportState(bytes) {
   }
 }
 
-const usage = 'usage: rattle-cloudflare build [ROOT.rs] [--out DIR] [--object CLASS]... [--stack-size BYTES] [--no-optimize]';
+const usage = 'usage: rattle-cloudflare init FOLDER\n       rattle-cloudflare build [ROOT.rs] [--out DIR] [--object CLASS]... [--workflow CLASS]... [--stack-size BYTES] [--no-optimize]';
 const here = dirname(dirname(fileURLToPath(import.meta.url)));
 // The features that workerd has and that the backend emits. Not --all-features, which writes encodings V8 refuses.
 const features = ['bulk-memory', 'bulk-memory-opt', 'sign-ext', 'mutable-globals', 'nontrapping-float-to-int',
   'multivalue', 'simd', 'reference-types'].map((name) => `--enable-${name}`);
+
+// Makes a project from the template, named after its folder.
+function init(folder) {
+  const name = basename(folder);
+  if (!/^[a-z0-9]([a-z0-9-]{0,52}[a-z0-9])?$/.test(name)) {
+    console.error(`rattle-cloudflare: ${name}: use at most 54 lower-case letters, digits and dashes, as this is the Worker's name too`);
+    process.exit(2);
+  }
+  if (existsSync(folder) && readdirSync(folder).length > 0) {
+    console.error(`rattle-cloudflare: ${folder} isn't empty`);
+    process.exit(2);
+  }
+  cpSync(join(here, 'template'), folder, { recursive: true });
+  // npm would leave out a file that is called .gitignore.
+  renameSync(join(folder, 'gitignore'), join(folder, '.gitignore'));
+  for (const file of ['package.json', 'wrangler.jsonc']) {
+    const path = join(folder, file);
+    writeFileSync(path, readFileSync(path, 'utf8').replace('"name": "rattle-worker"', `"name": "${name}"`));
+  }
+  console.error(`rattle-cloudflare: made ${folder}. Next, in that folder: npm install, and npm run dev`);
+}
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -36,16 +58,22 @@ const { values, positionals } = parseArgs({
   options: {
     out: { type: 'string', default: 'build' },
     object: { type: 'string', multiple: true, default: [] },
+    workflow: { type: 'string', multiple: true, default: [] },
     'stack-size': { type: 'string', default: '1048576' },
-    optimize: { type: 'boolean', default: true },
+    // `wrangler dev` builds after every change, where a short wait matters more than speed or size.
+    optimize: { type: 'boolean', default: process.env.WRANGLER_COMMAND !== 'dev' },
   },
 });
+if (positionals[0] === 'init' && positionals.length === 2) {
+  init(resolve(positionals[1]));
+  process.exit(0);
+}
 if (positionals[0] !== 'build' || positionals.length > 2) {
   console.error(usage);
   process.exit(2);
 }
-for (const name of values.object) {
-  if (!/^[A-Za-z_$][\w$]*$/.test(name)) throw new Error(`--object ${name}: not the name of a class`);
+for (const name of [...values.object, ...values.workflow]) {
+  if (!/^[A-Za-z_$][\w$]*$/.test(name)) throw new Error(`${name}: not the name of a class`);
 }
 const root = resolve(positionals[1] ?? 'src/main.rs');
 const out = resolve(values.out);
@@ -55,13 +83,18 @@ const home = await toolchain();
 // The compiler is an x86-64 Linux program. Elsewhere it runs in a container that has no network.
 const native = process.platform === 'linux' && process.arch === 'x64' && !process.env.RATTLE_CLOUDFLARE_DOCKER;
 const stack = values['stack-size'];
+// The worker crate is compiled once for each version of its source and of the way it is compiled.
+const version = createHash('sha256').update(readFileSync(join(here, 'bin/compile.sh')));
+for (const name of readdirSync(join(here, 'worker/src')).sort()) version.update(`\n${name}\n`).update(readFileSync(join(here, 'worker/src', name)));
+const compiled = `${home}-worker`, crate = version.digest('hex').slice(0, 32);
+mkdirSync(compiled, { recursive: true });
 if (native) {
-  execFileSync(join(here, 'bin/compile.sh'), [home, join(here, 'worker/src/lib.rs'), root, out, stack], { stdio: 'inherit' });
+  execFileSync(join(here, 'bin/compile.sh'), [home, join(here, 'worker/src/lib.rs'), root, out, stack, join(compiled, crate)], { stdio: 'inherit' });
 } else {
   execFileSync('docker', ['run', '--rm', '--platform', 'linux/amd64', '--network', 'none',
     '-v', `${home}:/toolchain:ro`, '-v', `${here}/bin:/tool:ro`, '-v', `${here}/worker:/worker:ro`,
-    '-v', `${dirname(root)}:/app:ro`, '-v', `${out}:/out`, pins.image,
-    'bash', '/tool/compile.sh', '/toolchain', '/worker/src/lib.rs', `/app/${basename(root)}`, '/out', stack],
+    '-v', `${dirname(root)}:/app:ro`, '-v', `${compiled}:/compiled`, '-v', `${out}:/out`, pins.image,
+    'bash', '/tool/compile.sh', '/toolchain', '/worker/src/lib.rs', `/app/${basename(root)}`, '/out', stack, `/compiled/${crate}`],
   { stdio: 'inherit' });
 }
 
@@ -73,10 +106,15 @@ if (values.optimize) {
   copyFileSync(raw, final);
 }
 rmSync(raw);
-writeFileSync(final, exportState(readFileSync(final)));
+if (values.optimize) writeFileSync(final, await exportState(readFileSync(final)));
 if (!WebAssembly.validate(readFileSync(final))) throw new Error('the module that was built is not valid');
 copyFileSync(join(here, 'runtime/host.mjs'), join(out, 'host.mjs'));
-// Cloudflare finds a Durable Object's class among the exports of the Worker's main module.
-const objects = values.object.map((name) => `export const ${name} = createObject(program, '${name}');\n`);
-writeFileSync(join(out, 'shim.mjs'), readFileSync(join(here, 'runtime/shim.mjs'), 'utf8') + objects.join(''));
+// Cloudflare finds the class of a Durable Object or a Workflow among the exports of the Worker's main module.
+const exported = values.object.map((name) => `export const ${name} = createObject(program, '${name}');\n`);
+if (values.workflow.length > 0) {
+  exported.push("\nimport { WorkflowEntrypoint } from 'cloudflare:workers';\nimport { NonRetryableError } from 'cloudflare:workflows';\n",
+    "import { createWorkflow } from './host.mjs';\n",
+    ...values.workflow.map((name) => `export const ${name} = createWorkflow({ WorkflowEntrypoint, NonRetryableError }, program, '${name}');\n`));
+}
+writeFileSync(join(out, 'shim.mjs'), readFileSync(join(here, 'runtime/shim.mjs'), 'utf8') + exported.join(''));
 console.error(`rattle-cloudflare: ${final} (${statSync(final).size} bytes)`);
