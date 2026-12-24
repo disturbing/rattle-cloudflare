@@ -108,6 +108,13 @@ for (const name of [...values.object, ...values.workflow]) {
 const root = resolve(positionals[1] ?? 'src/main.rs');
 const out = resolve(values.out);
 mkdirSync(out, { recursive: true });
+// In plain Rattle, a wrong index or an overflow is for a proof to rule out. This build checks no proof, so such code would
+// go on with a wrong number, or write over other memory. A `.rs` file is always in the dialect that panics instead.
+const unchecked = readdirSync(dirname(root), { recursive: true }).filter((name) => name.endsWith('.rt')
+  && !/^#!\[dialect\(Rust\)\]/m.test(readFileSync(join(dirname(root), name), 'utf8')));
+if (unchecked.length > 0) {
+  refuse(`error: this build checks no proof, so indexes and overflow in ${unchecked.sort().join(', ')} would go unchecked.\nName it .rs, or start it with #![dialect(Rust)].\n`);
+}
 const home = await toolchain();
 
 const stack = values['stack-size'];
