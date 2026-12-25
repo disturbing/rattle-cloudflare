@@ -6,8 +6,7 @@ the compiler of [`disturbing/rattle`](https://github.com/disturbing/rattle), a f
 Unofficial: not affiliated with or endorsed by Cloudflare or Anthropic.
 
 > **Early preview.** Most of the platform works and is tested, but expect changes that break your code. It is slower than JavaScript and Rust
-> at some work ([figures](#performance)), and the WebAssembly that it makes isn't proved. Each edit in `npm run dev` compiles the whole Worker again, in 1 to 3 seconds:
-> making that much faster is what we work on next.
+> at some work ([figures](#performance)), and the WebAssembly that it makes isn't proved.
 
 ```rust
 use worker::{Kv, Request, Response, serve};
@@ -30,8 +29,8 @@ fn handle(request: Request) -> Response {
 
 ## Get started
 
-You need Node 22.19 or later, and a Mac with Apple silicon or x86-64 Linux with AVX2. On Windows and other computers, Docker has to be
-running too.
+You need Node 22.19 or later, and a Mac with Apple silicon, x86-64 Linux with AVX2, or ARM64 Linux. On Linux, `xz` has to be installed
+(the package `xz-utils` or `xz`). On Windows and other computers, Docker has to be running too.
 
 **1. Make a project and run it.**
 
@@ -42,10 +41,10 @@ npm install
 npm run dev
 ```
 
-The first build downloads the compiler (116 MB unpacked on a Mac) and can take half a minute. Open the address after `Ready on`: it says
+The first build downloads the compiler (33 MB, and 117 MB unpacked on a Mac) and can take half a minute. Open the address after `Ready on`: it says
 `Hello from Rattle!`.
 
-**2. Change `src/main.rs`.** Save, and ask again. A change is live in 1 to 3 seconds without a restart, and what is in KV, D1 and Durable Objects
+**2. Change `src/main.rs`.** Save, and ask again. A change is live in about a second without a restart, and what is in KV, D1 and Durable Objects
 stays. Open WebSockets close. While the code doesn't compile, every answer has the compiler's message:
 
 ```text
@@ -122,12 +121,11 @@ In about this order. None of it is done yet.
 | | What | Why |
 |---|---|---|
 | Next | `request.cf` (a visitor's country, city and more), `redirect: "manual"` | Small, and login flows need the second |
-| Next | Faster edits in `npm run dev` | Each is a full build now. The compiler in `disturbing/rattle` can now compile only what changed, but it still makes the whole module again, so in a test an edit took as long as now, about 2 s on a busy Mac. That part has to become incremental first |
+| Next | Faster edits in `npm run dev` | Each is a full build now. The compiler can stay and compile only what changed, which this doesn't use yet |
 | Next | Trying the untested bindings live | See above |
-| Then | Our own WebAssembly backend | The present one is interim. The new one is in `disturbing/rattle` and [can be tried](#work-on-this-repository). It takes 40% less time in `primes`, but 10 times as long in `mandelbrot`: it becomes the default once that is fixed |
-| Then | Faster loops and JSON | Where Rattle is furthest behind: see [Performance](#performance). Our own backend helps with both |
-| Then | Proofs of more Workers | [`check`](#prove-it-optional) can't take `Worker::new()`, `Json` or `Binding` yet, no rule can speak of a response, and on a Mac it waits for a release with the proofs that it needs |
-| Later | Windows, Intel Macs and ARM Linux without Docker | |
+| Then | Faster loops and JSON | Where Rattle is furthest behind: see [Performance](#performance) |
+| Then | Proofs of more Workers | [`check`](#prove-it-optional) can't take `Worker::new()`, `Json` or `Binding` yet, and no rule can speak of a response |
+| Later | Windows and Intel Macs without Docker | |
 | Later | `passThroughOnException`, streamed R2 objects, HTMLRewriter, Workflow rollbacks, `connect` and streaming tail handlers | |
 | Later | Functions and `RpcTarget`s over RPC, bytes inside JSON results | |
 | Later | Worker Loaders, Containers, a Postgres or MySQL client for Hyperdrive | |
@@ -146,6 +144,9 @@ requests for each cell. Lower is better.
 | Rust | < 1 / < 1 | < 1 / 1 | < 1 / 1 | 4 / 6 | 3 / 4 | 82 KiB | 3 ms |
 | Go (TinyGo) | 5 / 8 | 5 / 9 | 11 / 19 | 9 / 16 | 8 / 12 | 564 KiB | 17 ms |
 | Python | 2 / 6 | 3 / 6 | 4 / 9 | 302 / 529 | 296 / 500 | 32 KiB | 524 ms |
+
+**These were measured with the compiler's earlier WebAssembly backend.** With the present one, on one Mac, `primes` takes half the time (3.7 ms
+instead of 7.5), `json` a fifth less and `mandelbrot` about the same, and the upload has 101 KiB instead of 75.
 
 - **Requests that do little** cost about what they do in Rust.
 - **JSON** takes more time than in JavaScript and Rust, most of all in the slowest requests.
@@ -223,11 +224,10 @@ object has to remember goes in its storage. [`examples/events`](examples/events/
 
 ## Prove it (optional)
 
-This works on x86-64 Linux now. Macs follow when a release of the compiler has the proofs for them. Install the compiler with the recorded
-proofs of its library, about 3 GB on disk:
+This works on Macs with Apple silicon and on x86-64 Linux. Install the compiler with the recorded proofs of its library, about 3 GB on disk:
 
 ```sh
-curl -fsSL https://github.com/disturbing/rattle/releases/download/toolchain-f4088922c/install.sh | RATTLE_PROOFS=1 sh
+curl -fsSL https://github.com/disturbing/rattle/releases/download/toolchain-22a629a34/install.sh | RATTLE_PROOFS=1 sh
 npx rattle-cloudflare check src/main.rs
 ```
 
@@ -244,7 +244,8 @@ pub fn page_size(asked: u32) -> u32
 }
 ```
 
-- **It covers the source,** not the Wasm file, `wasm-opt` or the host. It doesn't cover running out of stack, memory or time either.
+- **It covers the source,** not the Wasm file, `wasm-opt` or the host. It reads the library as x86-64 programs use it. WebAssembly has its own
+  version of one part, `mul_add` for floats, which `sin`, `exp` and others use, and no proof covers that. It doesn't cover running out of stack, memory or time either.
 - **Each pass lists what it assumes,** such as the simple stand-in that it uses for `serve`.
 - **It takes Workers that use `serve`.** It refuses those that use `Worker::new()`, `Json` or `Binding`, since these have no proofs yet.
 - **The first check takes about a minute,** and one after an edit 7 to 14 seconds.
@@ -252,23 +253,23 @@ pub fn page_size(asked: u32) -> u32
 ## Good to know
 
 - **D1 numbers** pass through JavaScript: an integer beyond 2^53 is refused, and a whole `REAL` such as 2.0 comes back as an integer.
-- **Memory:** an isolate has 128 MB for all its requests. Each running request's instance has a stack of 1 MiB (`--stack-size`) and a heap.
+- **Memory:** an isolate has 128 MB for all its requests. Each running request's instance has a stack of 1 MiB and a heap.
 - **Checked as it runs.** A wrong index or an overflow ends the request with a 500, as code is in Rattle's Rust dialect. The build refuses a
   `.rt` file without `#![dialect(Rust)]`, where they would go unnoticed.
-- **The WebAssembly isn't proved,** also when [`check`](#prove-it-optional) has proved the source. The backend is an interim, unproved one ([rattle-wasm 0.1.0](https://github.com/disturbing/rattle/releases/tag/toolchain-3237c1496-archives), by its own authors, Apache-2.0), and `wasm-opt` and
-  the host are unproved too. The plan is a proved backend in `disturbing/rattle`.
+- **The WebAssembly isn't proved,** also when [`check`](#prove-it-optional) has proved the source. The compiler's WebAssembly backend is unproved, and `wasm-opt` and
+  the host are too. The plan is a proof of the backend in `disturbing/rattle`.
 
 ## How it works
 
-1. `bin/compile.sh` compiles the `worker` crate and the app to MIR, and the MIR to WebAssembly.
+1. `bin/compile.sh` compiles the `worker` crate and the app to WebAssembly, with the library that comes compiled with the compiler.
 2. `wasm-opt` optimizes the module.
 3. `runtime/host.mjs` runs the module's `main` once for each event, in an instance as good as new: a finished one is
    put back exactly as it was before it is used again, and one that panicked never is.
 4. The program asks for its event, KV, `fetch` and the rest over descriptor 3, with ordinary `read` and `write` calls. A read suspends the
    program (JSPI) until the promise resolves, so Rattle code blocks and the isolate doesn't.
 
-`toolchain.json` pins the compiler, the library and the WebAssembly backend by SHA-256. All come from releases of
-`disturbing/rattle`. Only `bin/compile.sh` knows which backend it is.
+`toolchain.json` pins one [release of `disturbing/rattle`](https://github.com/disturbing/rattle/releases/tag/toolchain-22a629a34) by the SHA-256 of its archives:
+the compiler, its WebAssembly backend and the library. Only `bin/compile.sh` knows how the compiler is called.
 
 ## Work on this repository
 
@@ -289,18 +290,11 @@ npm run check:examples  # proves two examples; needs the compiler with recorded 
 
 Workers deployed to Cloudflare always run on a new enough workerd. The minimum matters for local and self-hosted ones.
 
-The compiler runs directly on Macs with Apple silicon and on x86-64 Linux with AVX2. On Windows and other computers it runs in Docker for now.
+The compiler runs directly on Macs with Apple silicon, on x86-64 Linux with AVX2 and on ARM64 Linux. On Windows and other computers it runs in Docker for now.
 `RATTLE_CLOUDFLARE_DOCKER=1` uses Docker anywhere.
 
-To try our own backend, on a Mac with Apple silicon or on x86-64 Linux, install the
-[pre-release of the compiler](https://github.com/disturbing/rattle/releases/tag/toolchain-f4088922c) and name its folder. All tests pass with it on a Mac:
-
-```sh
-curl -fsSL https://github.com/disturbing/rattle/releases/download/toolchain-f4088922c/install.sh | sh
-export RATTLE_CLOUDFLARE_COMPILER=$(echo ~/.rattle/rattle-f4088922c-*)
-```
-
-Any other folder with `bin/rattle` and `library/` works too, if its compiler has `rattle build --target wasm32`.
+To use another compiler than the pinned one, name its folder in `RATTLE_CLOUDFLARE_COMPILER`: an unpacked release, or any folder with
+`bin/rattle` and `library/` whose compiler has `rattle build --target wasm32`.
 
 `rattle-cloudflare build src/main.rs --out build` writes `app.wasm`, `host.mjs` and `shim.mjs`. Point `main` in `wrangler.jsonc` at
 `build/shim.mjs`, and `wrangler dev` and `wrangler deploy` work as for any Worker. The template has Wrangler run the build itself, through

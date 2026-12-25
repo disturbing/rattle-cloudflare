@@ -1,33 +1,18 @@
 {
-  "id": "3237c1496-wasm0.1.0",
-  "linux": {
-    "files": [
-      {
-        "url": "https://github.com/disturbing/rattle/releases/download/toolchain-3237c1496/rattle-linux-x86_64.gz",
-        "sha256": "b96babe9970fa4a717ab8689c19b9279ac3cd6e9b714e93f44175971faf69cf5",
-        "gunzip": "rattle"
-      },
-      {
-        "url": "https://github.com/disturbing/rattle/releases/download/toolchain-3237c1496-archives/rattle-interfaces-x86_64-linux.tar.gz",
-        "sha256": "96c34883195a3356ce4c0b7c1cdba0ae9fb96f90aa38c1701b7a3514d9eb1dea",
-        "untar": "interfaces"
-      },
-      {
-        "url": "https://github.com/disturbing/rattle/releases/download/toolchain-3237c1496-archives/rattle-wasm-v0.1.0-x86_64-linux.tar.gz",
-        "sha256": "f850ab252b619847315a3323addbf1b80893e7372665dde3297132023f85b10e",
-        "untar": "backend"
-      }
-    ],
-    "image": "ubuntu:24.04"
+  "release": "22a629a34",
+  "archives": {
+    "arm64-macos": {
+      "url": "https://github.com/disturbing/rattle/releases/download/toolchain-22a629a34/rattle-22a629a34-arm64-macos.tar.xz",
+      "sha256": "9c4ffe5761a3ad15b387a8a18984b5156dd6e610579ac6b231c4f4753425c753"
+    },
+    "x86_64-linux": {
+      "url": "https://github.com/disturbing/rattle/releases/download/toolchain-22a629a34/rattle-22a629a34-x86_64-linux.tar.xz",
+      "sha256": "856fa5e31406f37736581b1db9a3b54c82df782e5ad99349a156cf055c81de72"
+    },
+    "arm64-linux": {
+      "url": "https://github.com/disturbing/rattle/releases/download/toolchain-22a629a34/rattle-22a629a34-arm64-linux.tar.xz",
+      "sha256": "cbb509f87364ee63794bd686759ce0b18ccfa8fdcf632f0b7af5c77119dae03d"
+    }
   },
-  "mac": {
-    "files": [
-      {
-        "url": "https://github.com/disturbing/rattle/releases/download/toolchain-3237c1496-arm64-macos/omnigei-rattle-arm64-macos.tar.gz",
-        "sha256": "6f41c447960efed2e23260d23849f14b8f579353af7d12f9d7b99e4525489711",
-        "untar": "mac",
-        "strip": 0
-      }
-    ]
-  }
+  "image": "ubuntu:24.04"
 }
