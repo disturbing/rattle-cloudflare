@@ -1,0 +1,37 @@
+#![dialect(Rust)]
+//! Rules stand after `ensures`, and are proved of every call. `result` is what the function returns.
+
+/// How many items a page has.
+pub fn page_size(asked: u32) -> u32
+    ensures in_range { 1 ≤ result × result ≤ 100 }
+    ensures as_asked { 1 ≤ asked → asked ≤ 100 → result ≡ asked }
+{
+    asked.max(1).min(100)
+}
+
+/// A price in cents, less a discount in percent.
+pub fn discounted(cents: u32, percent: u32) -> u32
+    ensures never_more { result ≤ cents }
+    ensures free { 100 ≤ percent → result ≡ 0 }
+    ensures unchanged { percent ≡ 0 → result ≡ cents }
+{
+    if percent >= 100 {
+        return 0;
+    }
+    cents - (cents as u64 * percent as u64 / 100) as u32
+}
+
+/// The largest number, or 0 if there is none. What `IsAtLeastAll` means is in `specs/Lib.antt`.
+pub fn largest(numbers: &Vec<u32>) -> u32
+    ensures at_least_all { specs.IsAtLeastAll result numbers.now }
+{
+    let mut best = 0;
+    let mut at = 0;
+    while at < numbers.len() {
+        if numbers[at] > best {
+            best = numbers[at];
+        }
+        at += 1;
+    }
+    best
+}

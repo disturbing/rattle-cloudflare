@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.app.crate.needs use limits-largest-returns-clause-at_least_all-goal
+
+-- The tactic that tries every goal. It proves all but the one below.
+pub ruleset default_tactic = auto
+
+-- Whatever is in the list is at an index below its length, and the loop has seen all of those.
+pub limits-largest-returns-clause-at_least_all {𝓁} : limits-largest-returns-clause-at_least_all-goal {𝓁}
+limits-largest-returns-clause-at_least_all known i number found =
+  let below = at_bound known.args.numbers.now i found in
+  known.loop-at.invariant i number (omega only (below, known.loop-at-test.is, known.len.ensures.value)) found

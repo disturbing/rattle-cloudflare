@@ -35,9 +35,10 @@ pub fn call_all(calls: &Vec<Vec<u8>>) -> Result<Vec<Result<Option<Vec<Vec<u8>>>,
 pub fn encode(operation: u8, fields: &[&[u8]]) -> Vec<u8> {
     let mut size = 1;
     for field in fields.iter() {
-        size += 4 + field.len();
+        // The same slice can be there many times, so nothing bounds the sum.
+        size = field.len().saturating_add(4).saturating_add(size);
     }
-    let mut message = Vec::with_capacity(4 + size);
+    let mut message = Vec::with_capacity(size.saturating_add(4));
     message.extend_from_slice(&(size as u32).to_le_bytes());
     message.push(operation);
     for field in fields.iter() {
@@ -53,11 +54,12 @@ fn decode(reply: &[u8]) -> Result<Option<Vec<Vec<u8>>>, Error> {
         return Err(broken());
     }
     let mut parts = Vec::new();
-    let mut at = 1;
-    while at < reply.len() {
-        let size = u32::from_le_bytes([reply[at], reply[at + 1], reply[at + 2], reply[at + 3]]) as usize;
-        parts.push(reply[at + 4..at + 4 + size].to_vec());
-        at += 4 + size;
+    let mut rest = &reply[1..];
+    while !rest.is_empty() {
+        let Some((size, after)) = rest.split_first_chunk::<4>() else { return Err(broken()) };
+        let Some((part, after)) = after.split_at_checked(u32::from_le_bytes(*size) as usize) else { return Err(broken()) };
+        parts.push(part.to_vec());
+        rest = after;
     }
     match reply[0] {
         0 => Ok(Some(parts)),

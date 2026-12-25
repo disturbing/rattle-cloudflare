@@ -1,0 +1,33 @@
+# Proves the examples. It needs a release of disturbing/rattle that has the recorded proofs of its library. Until there is one, and
+# the repository's variable RATTLE_CHECK_RELEASE has its tag, this job is skipped, and nothing says that anything is proved.
+name: check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    if: vars.RATTLE_CHECK_RELEASE != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RELEASE: ${{ vars.RATTLE_CHECK_RELEASE }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - name: Install the compiler and the recorded proofs
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/install.sh" "https://github.com/disturbing/rattle/releases/download/$RELEASE/install.sh"
+          RATTLE_PROOFS=1 sh "$RUNNER_TEMP/install.sh"
+      # The proof of the worker crate, for as long as neither it nor the release changes.
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/rattle-cloudflare/check
+          key: check-${{ vars.RATTLE_CHECK_RELEASE }}-${{ hashFiles('worker/src/**', 'check/**', 'bin/check.mjs') }}
+      - run: npm run check:examples
+      - name: Planted errors are refused
+        run: RATTLE_CHECK=$(echo ~/.rattle/rattle-*) node --test test/check.test.mjs

@@ -18,10 +18,12 @@
     "build:chat": "node bin/rattle-cloudflare.mjs build examples/chat/src/main.rs --out examples/chat/build --object Room",
     "build:platform": "node bin/rattle-cloudflare.mjs build examples/platform/src/main.rs --out examples/platform/build --workflow Order",
     "build:rpc": "node bin/rattle-cloudflare.mjs build examples/rpc/src/main.rs --out examples/rpc/build --entrypoint default --entrypoint Admin --object Counter",
-    "build:examples": "npm run build:kv-json && npm run build:storage && npm run build:events && npm run build:chat && npm run build:platform && npm run build:rpc",
+    "build:rules": "node bin/rattle-cloudflare.mjs build examples/rules/src/main.rs --out examples/rules/build",
+    "build:examples": "npm run build:rules && npm run build:kv-json && npm run build:storage && npm run build:events && npm run build:chat && npm run build:platform && npm run build:rpc",
     "test": "npm run build:examples && node --test test/*.test.mjs",
+    "check:examples": "node bin/rattle-cloudflare.mjs check examples/kv-json/src/checked.rs && node bin/rattle-cloudflare.mjs check examples/rules/src/main.rs",
     "dev": "wrangler dev --config examples/kv-json/wrangler.jsonc",
-    "deploy:check": "wrangler deploy --dry-run --config examples/kv-json/wrangler.jsonc && wrangler deploy --dry-run --config examples/storage/wrangler.jsonc && wrangler deploy --dry-run --config examples/events/wrangler.jsonc && wrangler deploy --dry-run --config examples/chat/wrangler.jsonc && wrangler deploy --dry-run --config examples/platform/wrangler.jsonc && wrangler deploy --dry-run --config examples/rpc/wrangler.jsonc"
+    "deploy:check": "wrangler deploy --dry-run --config examples/kv-json/wrangler.jsonc && wrangler deploy --dry-run --config examples/rules/wrangler.jsonc && wrangler deploy --dry-run --config examples/storage/wrangler.jsonc && wrangler deploy --dry-run --config examples/events/wrangler.jsonc && wrangler deploy --dry-run --config examples/chat/wrangler.jsonc && wrangler deploy --dry-run --config examples/platform/wrangler.jsonc && wrangler deploy --dry-run --config examples/rpc/wrangler.jsonc"
   },
   "dependencies": {
     "binaryen": "134.0.0"
