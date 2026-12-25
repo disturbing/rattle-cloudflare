@@ -6,7 +6,7 @@ the compiler of [`disturbing/rattle`](https://github.com/disturbing/rattle), a f
 Unofficial: not affiliated with or endorsed by Cloudflare or Anthropic.
 
 > **Early preview.** Most of the platform works and is tested, but expect changes that break your code. It is slower than JavaScript and Rust
-> at some work ([figures](#performance)), and nothing in it is proved yet. Each edit in `npm run dev` compiles the whole Worker again, in 1 to 3 seconds:
+> at some work ([figures](#performance)), and the WebAssembly that it makes isn't proved. Each edit in `npm run dev` compiles the whole Worker again, in 1 to 3 seconds:
 > making that much faster is what we work on next.
 
 ```rust
@@ -126,7 +126,7 @@ In about this order. None of it is done yet.
 | Next | Trying the untested bindings live | See above |
 | Then | Our own WebAssembly backend | The present one is interim. The new one is in `disturbing/rattle` and [can be tried](#work-on-this-repository). It becomes the default once a release has it |
 | Then | Faster loops and JSON | Where Rattle is furthest behind: see [Performance](#performance). Our own backend helps with both |
-| Then | Proofs | Nothing in this repository is proved yet |
+| Then | Proofs of more Workers | [`check`](#prove-it-optional) can't take `Worker::new()`, `Json` or `Binding` yet, no rule can speak of a response, and no release of the compiler has the proofs that it needs |
 | Later | Windows, Intel Macs and ARM Linux without Docker | |
 | Later | `passThroughOnException`, streamed R2 objects, HTMLRewriter, Workflow rollbacks, `connect` and streaming tail handlers | |
 | Later | Functions and `RpcTarget`s over RPC, bytes inside JSON results | |
@@ -221,13 +221,39 @@ Name the class of each Durable Object and Workflow to the build as well, with `-
 object has to remember goes in its storage. [`examples/events`](examples/events/src/main.rs) has all of these, and
 [`examples/chat`](examples/chat/src/main.rs) has WebSockets, and [`examples/platform`](examples/platform/src/main.rs) has the rest.
 
+## Prove it (optional)
+
+> **Not for everyone yet:** this needs a release of `disturbing/rattle` with the recorded proofs of its library, and none is published so far.
+
+```sh
+npx rattle-cloudflare check src/main.rs --rattle FOLDER
+```
+
+This proves that your Worker's source never panics, whatever the request is and whatever the host answers: no wrong index, no overflow, no
+`unwrap` that fails. If something can panic, it names the line. It is separate from the build, which proves nothing and stays fast.
+
+**Rules of your own** go on functions in a `.rt` module that starts with `#![dialect(Rust)]`, as in [`examples/rules`](examples/rules/src/limits.rt):
+
+```rust
+pub fn page_size(asked: u32) -> u32
+    ensures in_range { 1 ≤ result × result ≤ 100 }
+{
+    asked.max(1).min(100)
+}
+```
+
+- **It covers the source,** not the Wasm file, `wasm-opt` or the host. It doesn't cover running out of stack, memory or time either.
+- **Each pass lists what it assumes,** such as the simple stand-in that it uses for `serve`.
+- **It takes Workers that use `serve`.** It refuses those that use `Worker::new()`, `Json` or `Binding`, since these have no proofs yet.
+- **The first check takes about a minute,** and one after an edit 7 to 14 seconds.
+
 ## Good to know
 
 - **D1 numbers** pass through JavaScript: an integer beyond 2^53 is refused, and a whole `REAL` such as 2.0 comes back as an integer.
 - **Memory:** an isolate has 128 MB for all its requests. Each running request's instance has a stack of 1 MiB (`--stack-size`) and a heap.
 - **Checked as it runs.** A wrong index or an overflow ends the request with a 500, as code is in Rattle's Rust dialect. The build refuses a
   `.rt` file without `#![dialect(Rust)]`, where they would go unnoticed.
-- **Not proved.** The backend is an interim, unproved one ([rattle-wasm 0.1.0](https://github.com/disturbing/rattle/releases/tag/toolchain-3237c1496-archives), by its own authors, Apache-2.0), and `wasm-opt` and
+- **The WebAssembly isn't proved,** also when [`check`](#prove-it-optional) has proved the source. The backend is an interim, unproved one ([rattle-wasm 0.1.0](https://github.com/disturbing/rattle/releases/tag/toolchain-3237c1496-archives), by its own authors, Apache-2.0), and `wasm-opt` and
   the host are unproved too. The plan is a proved backend in `disturbing/rattle`.
 
 ## How it works
@@ -249,6 +275,7 @@ npm install
 npm test                # builds the examples and tests them in workerd
 npm run dev             # wrangler dev, with examples/kv-json
 npm run deploy:check    # wrangler deploy --dry-run
+npm run check:examples  # proves two examples; needs a release with recorded proofs
 ```
 
 | Needs | Minimum | Tested with |
