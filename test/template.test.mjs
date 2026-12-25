@@ -1,4 +1,4 @@
-// Makes a project from the template, runs `wrangler dev` on it, and changes its code while that runs.
+// Makes a project from the template, runs `rattle-cloudflare dev` on it as `npm run dev` does, and changes its code while that runs.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -43,8 +43,10 @@ test('a project from the template runs, and takes changes without a restart', as
   symlinkSync(repository, join(modules, 'rattle-cloudflare'));
   symlinkSync(join(repository, 'bin/rattle-cloudflare.mjs'), join(modules, '.bin/rattle-cloudflare'));
 
-  const wrangler = join(repository, 'node_modules/wrangler/bin/wrangler.js');
-  const server = spawn(process.execPath, [wrangler, 'dev', '--port', '0', '--inspector-port', '0', '--ip', '127.0.0.1'], {
+  symlinkSync(join(repository, 'node_modules/wrangler'), join(modules, 'wrangler'));
+  assert.equal(JSON.parse(readFileSync(join(project, 'package.json'), 'utf8')).scripts.dev, 'rattle-cloudflare dev');
+
+  const server = spawn(process.execPath, [join(repository, 'bin/rattle-cloudflare.mjs'), 'dev', '--port', '0', '--inspector-port', '0', '--ip', '127.0.0.1'], {
     cwd: project,
     // A group of its own, so that everything it starts ends with it.
     detached: true,
@@ -105,4 +107,6 @@ test('a project from the template runs, and takes changes without a restart', as
   await change('main.rs', 'const VERSION: &str = three;', 'mod words;\n\nconst VERSION: &str = words::WORD;', 'four');
   await change('words.rs', 'four', 'five', 'five');
   await kept();
+  // Only our own compiler can stay between builds.
+  assert.equal(lines.some((line) => line.includes('compiled what changed')), Boolean(process.env.RATTLE_CLOUDFLARE_COMPILER), lines.join('\n'));
 });

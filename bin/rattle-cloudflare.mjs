@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { askSession, dev } from './dev.mjs';
 import { cache, native, pins, toolchain } from './toolchain.mjs';
 
 // Exports the module's mutable globals, so that the host can put a finished instance back as it was when new, and reuse it.
@@ -76,7 +77,7 @@ async function keepEntry(bytes, entry) {
   }
 }
 
-const usage = 'usage: rattle-cloudflare init FOLDER\n       rattle-cloudflare build [ROOT.rs] [--out DIR] [--object CLASS]... [--workflow CLASS]... [--stack-size BYTES] [--no-optimize]\n       rattle-cloudflare check [ROOT.rs] [--rattle FOLDER] [--explain]';
+const usage = 'usage: rattle-cloudflare init FOLDER\n       rattle-cloudflare dev [WRANGLER OPTION]...\n       rattle-cloudflare build [ROOT.rs] [--out DIR] [--object CLASS]... [--workflow CLASS]... [--stack-size BYTES] [--no-optimize]\n       rattle-cloudflare check [ROOT.rs] [--rattle FOLDER] [--explain]';
 const here = dirname(dirname(fileURLToPath(import.meta.url)));
 // The features that workerd has and that the backend emits. Not --all-features, which writes encodings V8 refuses.
 const features = ['bulk-memory', 'bulk-memory-opt', 'sign-ext', 'mutable-globals', 'nontrapping-float-to-int',
@@ -150,6 +151,11 @@ if (process.argv[2] === 'check') {
   process.exit(check(process.argv.slice(3)));
 }
 
+// Its options are Wrangler's.
+if (process.argv[2] === 'dev') {
+  process.exit(await dev(process.argv.slice(3), process.env.RATTLE_CLOUDFLARE_COMPILER && resolve(process.env.RATTLE_CLOUDFLARE_COMPILER), cache));
+}
+
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   allowNegative: true,
@@ -189,35 +195,43 @@ const own = process.env.RATTLE_CLOUDFLARE_COMPILER;
 const home = own ? resolve(own) : await toolchain();
 if (own && values['stack-size'] !== '1048576') throw new Error('this compiler has no choice of stack size');
 
-const stack = values['stack-size'];
-// The worker crate is compiled once for each version of its source and of the way it is compiled.
-const version = createHash('sha256').update(readFileSync(join(here, 'bin/compile.sh')));
-if (own) version.update(readFileSync(join(home, 'bin/rattle')));
-const level = values.optimize ? '-O3' : '';
-for (const name of readdirSync(join(here, 'worker/src')).sort()) version.update(`\n${name}\n`).update(readFileSync(join(here, 'worker/src', name)));
-const crates = own ? join(cache, 'own-worker') : `${home}-worker`, crate = join(crates, version.digest('hex').slice(0, 32));
-mkdirSync(crates, { recursive: true });
-// It is made in a private folder and renamed at the end, so it is whole or absent.
-const isNew = !existsSync(crate), compiled = isNew ? mkdtempSync(join(crates, 'partial-')) : crate;
-if (isNew) process.on('exit', () => rmSync(compiled, { recursive: true, force: true }));
-if (native) {
-  compile(join(here, 'bin/compile.sh'), [home, join(here, 'worker/src/lib.rs'), root, out, stack, compiled, level]);
-} else {
-  // The container has no network.
-  compile('docker', ['run', '--rm', '--platform', 'linux/amd64', '--network', 'none',
-    '-v', `${home}:/toolchain:ro`, '-v', `${here}/bin:/tool:ro`, '-v', `${here}/worker:/worker:ro`,
-    '-v', `${dirname(root)}:/app:ro`, '-v', `${compiled}:/compiled`, '-v', `${out}:/out`, pins.linux.image,
-    'bash', '/tool/compile.sh', '/toolchain', '/worker/src/lib.rs', `/app/${basename(root)}`, '/out', stack, '/compiled', level]);
-}
-if (isNew) {
-  try {
-    renameSync(compiled, crate);
-  } catch (error) {
-    if (!existsSync(crate)) throw error; // Another build finished first.
+// Compiles everything to raw.wasm in `out`.
+function compileAll() {
+  const stack = values['stack-size'];
+  // The worker crate is compiled once for each version of its source and of the way it is compiled.
+  const version = createHash('sha256').update(readFileSync(join(here, 'bin/compile.sh')));
+  if (own) version.update(readFileSync(join(home, 'bin/rattle')));
+  const level = values.optimize ? '-O3' : '';
+  for (const name of readdirSync(join(here, 'worker/src')).sort()) version.update(`\n${name}\n`).update(readFileSync(join(here, 'worker/src', name)));
+  const crates = own ? join(cache, 'own-worker') : `${home}-worker`, crate = join(crates, version.digest('hex').slice(0, 32));
+  mkdirSync(crates, { recursive: true });
+  // It is made in a private folder and renamed at the end, so it is whole or absent.
+  const isNew = !existsSync(crate), compiled = isNew ? mkdtempSync(join(crates, 'partial-')) : crate;
+  if (isNew) process.on('exit', () => rmSync(compiled, { recursive: true, force: true }));
+  if (native) {
+    compile(join(here, 'bin/compile.sh'), [home, join(here, 'worker/src/lib.rs'), root, out, stack, compiled, level]);
+  } else {
+    // The container has no network.
+    compile('docker', ['run', '--rm', '--platform', 'linux/amd64', '--network', 'none',
+      '-v', `${home}:/toolchain:ro`, '-v', `${here}/bin:/tool:ro`, '-v', `${here}/worker:/worker:ro`,
+      '-v', `${dirname(root)}:/app:ro`, '-v', `${compiled}:/compiled`, '-v', `${out}:/out`, pins.linux.image,
+      'bash', '/tool/compile.sh', '/toolchain', '/worker/src/lib.rs', `/app/${basename(root)}`, '/out', stack, '/compiled', level]);
+  }
+  if (isNew) {
+    try {
+      renameSync(compiled, crate);
+    } catch (error) {
+      if (!existsSync(crate)) throw error; // Another build finished first.
+    }
   }
 }
 
 const raw = join(out, 'raw.wasm'), final = join(out, 'app.wasm');
+// Under `rattle-cloudflare dev`, a compiler is waiting that needs only what changed.
+const quick = own && !values.optimize ? await askSession(root) : undefined;
+if (quick?.message) refuse(quick.message);
+if (quick?.module) copyFileSync(quick.module, raw);
+else compileAll();
 // Only `rattle build` has the host make the memory. Its functions are f0, f1 and so on.
 const pages = importedPages(readFileSync(raw));
 const entry = pages > 0 && `f${WebAssembly.Module.exports(new WebAssembly.Module(readFileSync(raw))).filter(({ kind }) => kind === 'function').length - 1}`;
@@ -249,4 +263,4 @@ let shim = readFileSync(join(here, 'runtime/shim.mjs'), 'utf8');
 // Only a class can have methods for other Workers.
 if (values.entrypoint.includes('default')) shim = shim.replace('createWorker(program)', "createEntrypoint(program, 'default')");
 writeFileSync(join(out, 'shim.mjs'), shim + exported.join(''));
-console.error(`rattle-cloudflare: ${final} (${statSync(final).size} bytes)`);
+console.error(`rattle-cloudflare: ${final} (${statSync(final).size} bytes${quick?.module ? ', compiled what changed' : ''})`);
