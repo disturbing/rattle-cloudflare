@@ -198,8 +198,10 @@ const level = values.optimize ? '-O3' : '';
 if (native) {
   compile(join(here, 'bin/compile.sh'), [home, join(here, 'worker/src/lib.rs'), root, out, library, level]);
 } else {
+  // On Linux, what the container writes belongs to its user, and nobody else may read the module.
+  const user = process.platform === 'linux' ? ['--user', `${process.getuid()}:${process.getgid()}`] : [];
   // The container has no network.
-  compile('docker', ['run', '--rm', '--platform', 'linux/amd64', '--network', 'none',
+  compile('docker', ['run', '--rm', '--platform', 'linux/amd64', '--network', 'none', ...user,
     '-v', `${home}:/compiler:ro`, '-v', `${here}/bin:/tool:ro`, '-v', `${here}/worker:/worker:ro`,
     '-v', `${dirname(root)}:/app:ro`, '-v', `${out}:/out`, pins.image,
     'bash', '/tool/compile.sh', '/compiler', '/worker/src/lib.rs', `/app/${basename(root)}`, '/out', '/tmp/library', level]);
