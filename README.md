@@ -122,7 +122,7 @@ In about this order. None of it is done yet.
 | | What | Why |
 |---|---|---|
 | Next | `request.cf` (a visitor's country, city and more), `redirect: "manual"` | Small, and login flows need the second |
-| Next | Faster edits in `npm run dev` | Each is a full build now. The compiler in `disturbing/rattle` can now compile only what changed, but it still makes the whole module again, so in a test an edit took as long as now, about 2 s on a busy Mac. That part has to become incremental first |
+| Next | Faster edits in `npm run dev` | Built: with our own backend an edit is live in about half a second, as only what changed is compiled. It becomes the default with that backend, once a release of the compiler has `rattle build --serve` |
 | Next | Trying the untested bindings live | See above |
 | Then | Our own WebAssembly backend | The present one is interim. The new one is in `disturbing/rattle` and [can be tried](#work-on-this-repository). It takes 40% less time in `primes`, but 10 times as long in `mandelbrot`: it becomes the default once that is fixed |
 | Then | Faster loops and JSON | Where Rattle is furthest behind: see [Performance](#performance). Our own backend helps with both |
@@ -273,7 +273,7 @@ pub fn page_size(asked: u32) -> u32
 ```sh
 npm install
 npm test                # builds the examples and tests them in workerd
-npm run dev             # wrangler dev, with examples/kv-json
+npm run dev             # rattle-cloudflare dev, with examples/kv-json
 npm run deploy:check    # wrangler deploy --dry-run
 npm run check:examples  # proves two examples; needs a release with recorded proofs
 ```
@@ -302,7 +302,11 @@ Any other folder with `bin/rattle` and `library/` works too, if its compiler has
 
 `rattle-cloudflare build src/main.rs --out build` writes `app.wasm`, `host.mjs` and `shim.mjs`. Point `main` in `wrangler.jsonc` at
 `build/shim.mjs`, and `wrangler dev` and `wrangler deploy` work as for any Worker. The template has Wrangler run the build itself, through
-`build.command`. For `wrangler dev` the module isn't optimized, so it builds faster and is larger and slower.
+`build.command`. In development the module isn't optimized, so it builds faster and is larger and slower.
+
+`rattle-cloudflare dev` is `wrangler dev`, with all its options. If `RATTLE_CLOUDFLARE_COMPILER` names a compiler that has `rattle build --serve`,
+that compiler stays until Wrangler ends, and compiles only what changed. Its first build ever compiles the library, which can take a minute. With
+any other compiler, or with plain `wrangler dev`, each change compiles the whole Worker.
 
 ## License
 
