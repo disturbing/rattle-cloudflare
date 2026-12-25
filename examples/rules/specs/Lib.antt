@@ -1,0 +1,7 @@
+-- What the rules in `src/limits.rt` say about lists.
+from RattleGenerated.Prelude use List, Some, ℕ, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+
+-- No number of the list is larger.
+abbrev pub IsAtLeastAll : ℕ → List ℕ → Type 0
+IsAtLeastAll limit numbers = (i number : ℕ) → get_elem? numbers i ≡ Some number → number ≤ limit

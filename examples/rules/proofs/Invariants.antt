@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.app.crate.given use limits-largest-given
+from RattleGenerated.Prelude use Some, ℕ, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+
+-- What holds before each turn of the loop: no number that was already seen is larger than `best`.
+abbrev pub limits-largest {𝓁} : limits-largest-given {𝓁, _}
+limits-largest = record {
+  loop-at = λ now. (i number : ℕ) → i < now.at → get_elem? now.numbers.now i ≡ Some number → number ≤ now.best;
+}

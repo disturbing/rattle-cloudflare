@@ -1,0 +1,6 @@
+{
+  "name": "rattle-rules",
+  "main": "build/shim.mjs",
+  // 2025-05-21 or later: a workerd that is too old for Rattle then refuses to start.
+  "compatibility_date": "2026-12-17"
+}

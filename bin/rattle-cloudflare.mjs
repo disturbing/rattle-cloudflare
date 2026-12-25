@@ -76,7 +76,7 @@ async function keepEntry(bytes, entry) {
   }
 }
 
-const usage = 'usage: rattle-cloudflare init FOLDER\n       rattle-cloudflare build [ROOT.rs] [--out DIR] [--object CLASS]... [--workflow CLASS]... [--stack-size BYTES] [--no-optimize]';
+const usage = 'usage: rattle-cloudflare init FOLDER\n       rattle-cloudflare build [ROOT.rs] [--out DIR] [--object CLASS]... [--workflow CLASS]... [--stack-size BYTES] [--no-optimize]\n       rattle-cloudflare check [ROOT.rs] [--rattle FOLDER] [--explain]';
 const here = dirname(dirname(fileURLToPath(import.meta.url)));
 // The features that workerd has and that the backend emits. Not --all-features, which writes encodings V8 refuses.
 const features = ['bulk-memory', 'bulk-memory-opt', 'sign-ext', 'mutable-globals', 'nontrapping-float-to-int',
@@ -142,6 +142,12 @@ function init(folder) {
     writeFileSync(path, readFileSync(path, 'utf8').replace('"name": "rattle-worker"', `"name": "${name}"`));
   }
   console.error(`rattle-cloudflare: made ${folder}. Next, in that folder: npm install, and npm run dev`);
+}
+
+// This proves, and builds nothing. It has options of its own.
+if (process.argv[2] === 'check') {
+  const { check } = await import('./check.mjs');
+  process.exit(check(process.argv.slice(3)));
 }
 
 const { values, positionals } = parseArgs({

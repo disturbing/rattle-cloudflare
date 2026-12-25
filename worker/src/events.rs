@@ -196,7 +196,8 @@ impl Worker {
     }
 }
 
-pub(crate) fn respond(response: Response) -> Result<(), Error> {
+/// Sends a response, without the parts that its functions write.
+pub(crate) fn send(response: &Response) -> Result<(), Error> {
     let status = response.status.to_string();
     let (operation, body) = match &response.source {
         Source::Bytes => (1, &response.body[..]),
@@ -206,6 +207,11 @@ pub(crate) fn respond(response: Response) -> Result<(), Error> {
     let mut fields: Vec<&[u8]> = vec![status.as_bytes(), body];
     push_headers(&mut fields, &response.headers);
     wire::call(operation, &fields[..])?;
+    Ok(())
+}
+
+pub(crate) fn respond(response: Response) -> Result<(), Error> {
+    send(&response)?;
     // Before the body is written, as that fails once the client is gone.
     for job in response.after.into_iter() {
         later::add(job);
