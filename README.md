@@ -126,7 +126,7 @@ In about this order. None of it is done yet.
 | Next | Trying the untested bindings live | See above |
 | Then | Our own WebAssembly backend | The present one is interim. The new one is in `disturbing/rattle` and [can be tried](#work-on-this-repository). It takes 40% less time in `primes`, but 10 times as long in `mandelbrot`: it becomes the default once that is fixed |
 | Then | Faster loops and JSON | Where Rattle is furthest behind: see [Performance](#performance). Our own backend helps with both |
-| Then | Proofs of more Workers | [`check`](#prove-it-optional) can't take `Worker::new()`, `Json` or `Binding` yet, no rule can speak of a response, and no release of the compiler has the proofs that it needs |
+| Then | Proofs of more Workers | [`check`](#prove-it-optional) can't take `Worker::new()`, `Json` or `Binding` yet, no rule can speak of a response, and on a Mac it waits for a release with the proofs that it needs |
 | Later | Windows, Intel Macs and ARM Linux without Docker | |
 | Later | `passThroughOnException`, streamed R2 objects, HTMLRewriter, Workflow rollbacks, `connect` and streaming tail handlers | |
 | Later | Functions and `RpcTarget`s over RPC, bytes inside JSON results | |
@@ -223,10 +223,12 @@ object has to remember goes in its storage. [`examples/events`](examples/events/
 
 ## Prove it (optional)
 
-> **Not for everyone yet:** this needs a release of `disturbing/rattle` with the recorded proofs of its library, and none is published so far.
+This works on x86-64 Linux now. Macs follow when a release of the compiler has the proofs for them. Install the compiler with the recorded
+proofs of its library, about 3 GB on disk:
 
 ```sh
-npx rattle-cloudflare check src/main.rs --rattle FOLDER
+curl -fsSL https://github.com/disturbing/rattle/releases/download/toolchain-f4088922c/install.sh | RATTLE_PROOFS=1 sh
+npx rattle-cloudflare check src/main.rs
 ```
 
 This proves that your Worker's source never panics, whatever the request is and whatever the host answers: no wrong index, no overflow, no
@@ -275,7 +277,7 @@ npm install
 npm test                # builds the examples and tests them in workerd
 npm run dev             # wrangler dev, with examples/kv-json
 npm run deploy:check    # wrangler deploy --dry-run
-npm run check:examples  # proves two examples; needs a release with recorded proofs
+npm run check:examples  # proves two examples; needs the compiler with recorded proofs
 ```
 
 | Needs | Minimum | Tested with |
