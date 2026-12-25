@@ -124,7 +124,7 @@ In about this order. None of it is done yet.
 | Next | `request.cf` (a visitor's country, city and more), `redirect: "manual"` | Small, and login flows need the second |
 | Next | Faster edits in `npm run dev` | Each is a full build now. The compiler in `disturbing/rattle` can now compile only what changed, but it still makes the whole module again, so in a test an edit took as long as now, about 2 s on a busy Mac. That part has to become incremental first |
 | Next | Trying the untested bindings live | See above |
-| Then | Our own WebAssembly backend | The present one is interim. The new one is in `disturbing/rattle` and [can be tried](#work-on-this-repository). It becomes the default once a release has it |
+| Then | Our own WebAssembly backend | The present one is interim. The new one is in `disturbing/rattle` and [can be tried](#work-on-this-repository). It takes 40% less time in `primes`, but 10 times as long in `mandelbrot`: it becomes the default once that is fixed |
 | Then | Faster loops and JSON | Where Rattle is furthest behind: see [Performance](#performance). Our own backend helps with both |
 | Then | Proofs of more Workers | [`check`](#prove-it-optional) can't take `Worker::new()`, `Json` or `Binding` yet, no rule can speak of a response, and no release of the compiler has the proofs that it needs |
 | Later | Windows, Intel Macs and ARM Linux without Docker | |
@@ -290,8 +290,15 @@ Workers deployed to Cloudflare always run on a new enough workerd. The minimum m
 The compiler runs directly on Macs with Apple silicon and on x86-64 Linux with AVX2. On Windows and other computers it runs in Docker for now.
 `RATTLE_CLOUDFLARE_DOCKER=1` uses Docker anywhere.
 
-To try our own backend, set `RATTLE_CLOUDFLARE_COMPILER` to an unpacked compiler of `disturbing/rattle` that has `rattle build --target wasm32`: a
-folder with `bin/rattle` and `library/`. All tests pass with it. It isn't the default yet, as no release has it.
+To try our own backend, on a Mac with Apple silicon or on x86-64 Linux, install the
+[pre-release of the compiler](https://github.com/disturbing/rattle/releases/tag/toolchain-f4088922c) and name its folder. All tests pass with it on a Mac:
+
+```sh
+curl -fsSL https://github.com/disturbing/rattle/releases/download/toolchain-f4088922c/install.sh | sh
+export RATTLE_CLOUDFLARE_COMPILER=$(echo ~/.rattle/rattle-f4088922c-*)
+```
+
+Any other folder with `bin/rattle` and `library/` works too, if its compiler has `rattle build --target wasm32`.
 
 `rattle-cloudflare build src/main.rs --out build` writes `app.wasm`, `host.mjs` and `shim.mjs`. Point `main` in `wrangler.jsonc` at
 `build/shim.mjs`, and `wrangler dev` and `wrangler deploy` work as for any Worker. The template has Wrangler run the build itself, through
