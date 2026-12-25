@@ -35,6 +35,14 @@ a wrong one ends the run.
 
 The figures and every sample are in [`results`](results).
 
+**All figures above are from before 2026-12-25,** when the compiler had another WebAssembly backend. Rattle alone, before and after, on the same
+computer under load (54 to 62 on 18 cores), medians of five rounds:
+
+| ms of CPU for a request | hello | kv | json | primes | mandelbrot | Upload, gzipped |
+|---|--:|--:|--:|--:|--:|--:|
+| Earlier backend | 0.16 | 0.23 | 0.45 | 7.53 | 2.29 | 75 KiB |
+| Present backend | 0.14 | 0.20 | 0.37 | 3.73 | 2.15 | 101 KiB |
+
 ## How it is measured
 
 - **CPU time, not requests a second.** It is what Cloudflare bills and limits, and it depends less on what else the computer does.
