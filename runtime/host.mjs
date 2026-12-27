@@ -572,6 +572,17 @@ Object.assign(operations, {
     await cancel(held(state, id));
     return [OK, []];
   },
+  // Like 5, but let the caller inspect a redirect before sending another request.
+  52: async (state, fields) => {
+    const [url, init] = outgoing(fields);
+    return received(state, await fetch(url, { ...init, redirect: 'manual' }));
+  },
+  // Read one field on demand. Keep incoming metadata off the outgoing request and its headers.
+  53: async ({ request }, [name]) => {
+    const cf = request?.cf, key = text(name);
+    const value = cf && Object.hasOwn(cf, key) ? cf[key] : undefined;
+    return typeof value === 'string' ? [OK, [value]] : [ABSENT, []];
+  },
 });
 
 async function perform(state, bytes) {
@@ -850,7 +861,7 @@ export const createWorker = (module) => {
 
 const handlers = (module) => ({
   fetch: (request, env, context) => {
-    const state = { env, context };
+    const state = { env, context, request };
     state.event = async (streamed) => ['fetch', ...await incoming(request, state, streamed)];
     return respond(module, state);
   },
@@ -925,7 +936,9 @@ export const createObject = (module, name) => class extends DurableObject {
   }
 
   fetch(request) {
-    return respond(module, this[STATE](async () => ['fetch', ...await incoming(request)]));
+    const state = this[STATE](async () => ['fetch', ...await incoming(request)]);
+    state.request = request;
+    return respond(module, state);
   }
 
   alarm() {

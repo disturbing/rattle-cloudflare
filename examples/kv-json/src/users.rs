@@ -1,10 +1,18 @@
 //! GET /users/NAME reads a user from KV, PUT /users/NAME writes one, and both answer with JSON.
 
-use worker::{Kv, Request, Response, fetch};
+use worker::{Kv, Request, Response, fetch, fetch_manual, request_cf};
 
 pub fn handle(request: Request) -> Response {
-    if request.path() == "/proxy" {
-        return match fetch(&Request::get("https://upstream.example/hello")) {
+    if request.path() == "/location" {
+        return match location() {
+            Ok(response) => response,
+            Err(error) => failed(500, &error.0),
+        };
+    }
+    if request.path() == "/proxy" || request.path() == "/redirect" {
+        let upstream = Request::get("https://upstream.example/hello");
+        let result = if request.path() == "/redirect" { fetch_manual(&upstream) } else { fetch(&upstream) };
+        return match result {
             Ok(response) => response,
             Err(error) => failed(502, &error.0),
         };
@@ -24,6 +32,19 @@ pub fn handle(request: Request) -> Response {
             Err(error) => failed(500, &error.0),
         },
         _ => failed(405, "GET or PUT"),
+    }
+}
+
+fn location() -> Result<Response, worker::Error> {
+    let country = optional(request_cf("country")?);
+    let city = optional(request_cf("city")?);
+    Ok(Response::json(200, &format!("{{\"country\":{},\"city\":{}}}", country, city)))
+}
+
+fn optional(value: Option<String>) -> String {
+    match value {
+        Some(text) => quoted(&text),
+        None => String::from("null"),
     }
 }
 

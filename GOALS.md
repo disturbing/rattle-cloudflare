@@ -10,14 +10,16 @@ counts finished goals by group. Open goals have a planned stage. Active work
 appears under Now. Checkboxes track individual tasks within a goal.
 
 ## G-001: Expose request metadata and manual redirects
-- status: open
+- status: done
 - group: Worker APIs
-- stage: next
 - scope: worker/src, runtime, examples, test
 - why: A login flow needs to inspect a redirect before following it.
 
-- [ ] Read optional `request.cf` fields such as country and city, including when missing locally.
-- [ ] Let callers request `redirect: "manual"` and test the 3xx response and location header.
+- [x] Read optional `request.cf` fields such as country and city, including when missing locally.
+- [x] Let callers request `redirect: "manual"` and test the 3xx response and location header.
+
+See [request metadata and redirects](docs/guide.md#request-metadata-and-redirects)
+and the [workerd tests](test/request.test.mjs).
 
 ## G-002: Rebuild faster during local development
 - status: open

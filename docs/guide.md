@@ -10,6 +10,7 @@ imitation of the service. **Untested** should work by its documentation, but nob
 | Events | How | Tested |
 |---|---|---|
 | Requests, whole or streamed | `.fetch`, `.fetch_streamed` | workerd, live |
+| Incoming Cloudflare metadata and manual redirects | `request_cf`, `fetch_manual` | workerd |
 | Cron, queues, email, tail | `.scheduled`, `.queue`, `.email`, `.tail` | workerd; cron and queues: live |
 | Durable Objects: requests, alarms, WebSockets | `.object`, `.websocket` | workerd, live |
 | Workflows | `.workflow` | workerd, live |
@@ -40,6 +41,32 @@ let matches = Binding::new("INDEX").call("query", vec![vector, options]).json()?
 It can't pass a function, so an API that takes a callback needs support of its own, as Workflows have.
 
 ## Handlers
+
+### Request metadata and redirects
+
+Use `request_cf` to read a string field from the incoming request's
+[`cf` object](https://developers.cloudflare.com/workers/runtime-apis/request/#incomingrequestcfproperties).
+The value comes from the current event. It is independent of HTTP headers.
+Missing fields, non-string values and events without a request give `Ok(None)`.
+
+```rust
+use worker::{Error, Request, Response, fetch_manual, request_cf};
+
+fn inspect() -> Result<Response, Error> {
+    let country = request_cf("country")?.unwrap_or(String::from("unknown"));
+    let reply = fetch_manual(&Request::get("https://upstream.example/hello"))?;
+    Ok(Response::text(200, &format!("Visitor country {} · upstream status {}", country, reply.status)))
+}
+```
+
+`fetch` follows redirects. `fetch_manual` returns the first response, including
+its status, body and `location` header when present. Check the destination
+before sending credentials in a follow-up request. Both calls buffer the body.
+
+The [KV example](../examples/kv-json/src/users.rs) returns the visitor's
+country and city at `/location`, with JSON `null` for unavailable values.
+The [local tests](../test/request.test.mjs) provide an upstream redirect for
+`/redirect` and compare it with the same request through `/proxy`.
 
 ### Other events
 
