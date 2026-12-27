@@ -22,7 +22,7 @@ pub use json::{Json, JsonRef};
 pub use later::wait_until;
 pub use objects::{DurableObjects, ObjectContext};
 pub use queues::{Batch, Message, Queue};
-pub use r2::{Object, R2};
+pub use r2::{Object, R2, StreamedObject};
 pub use rpc::Arguments;
 pub use sockets::{Socket, SocketMessage, WebSocket};
 pub use streams::{Body, Stream, StreamedResponse, Tcp, fetch_streamed};

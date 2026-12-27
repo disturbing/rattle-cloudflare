@@ -16,6 +16,7 @@ before(async () => {
       { type: 'CompiledWasm', path: `${build}app.wasm` },
     ],
     compatibilityDate: '2026-12-17',
+    cf: {},
     bindings: { GREETING: 'héllo', EMPTY: '', LIMITS: { most: 3 } },
     kvNamespaces: ['USERS'],
     r2Buckets: ['FILES'],
@@ -50,6 +51,52 @@ test('stores, reads and deletes an R2 object', async () => {
   assert.deepEqual(await ask('/files/picture'), { status: 200, type: 'image/x-test', body });
   assert.deepEqual(await say('/files/picture', { method: 'DELETE' }), [200, 'deleted']);
   assert.deepEqual(await say('/files/picture'), [404, 'no such file']);
+});
+
+test('streams R2 downloads and distinguishes an empty object from a missing one', async () => {
+  const bucket = await worker.getR2Bucket('FILES');
+  const body = Buffer.alloc(256 * 1024 + 7);
+  for (let i = 0; i < body.length; i++) body[i] = i % 251;
+  await bucket.put('assets/data', body, { httpMetadata: { contentType: 'image/x-test' } });
+  await bucket.put('assets/empty', '');
+  assert.deepEqual(await ask('/downloads/assets/data'), { status: 200, type: 'image/x-test', body });
+  assert.deepEqual(await ask('/downloads/assets/empty'), { status: 200, type: 'application/octet-stream', body: Buffer.alloc(0) });
+  assert.deepEqual(await say('/downloads/assets/missing'), [404, 'no such file']);
+});
+
+test('returns the download response before reading the R2 body', async (t) => {
+  // This bucket offers only a stream. A read before the Worker returns is an error.
+  const probe = new Miniflare(convertV4MiniflareOptions({
+    modulesRoot: build,
+    modules: [
+      { type: 'ESModule', path: `${build}probe.mjs`, contents: `
+        import storage from './shim.mjs';
+        export default {
+          async fetch(request, env, context) {
+            let returned = false;
+            const body = new ReadableStream({
+              pull(controller) {
+                if (!returned) throw new Error('body read too early');
+                controller.enqueue(new TextEncoder().encode('download'));
+                controller.close();
+              },
+            }, { highWaterMark: 0 });
+            const FILES = { head() {}, get: () => ({ body }) };
+            const reply = await storage.fetch(request, { FILES }, context);
+            returned = true;
+            return reply;
+          },
+        };` },
+      { type: 'ESModule', path: `${build}shim.mjs` },
+      { type: 'ESModule', path: `${build}host.mjs` },
+      { type: 'CompiledWasm', path: `${build}app.wasm` },
+    ],
+    compatibilityDate: '2026-12-17',
+    cf: {},
+  }));
+  t.after(() => probe.dispose());
+  const reply = await probe.dispatchFetch('http://worker.test/downloads/probe');
+  assert.deepEqual([reply.status, await reply.text()], [200, 'download']);
 });
 
 test('binds values in D1, so SQL in one is only text', async () => {

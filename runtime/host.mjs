@@ -320,6 +320,12 @@ Object.assign(operations, {
     if (object === null) return [ABSENT, []];
     return [OK, [new Uint8Array(await object.arrayBuffer()), object.httpMetadata?.contentType ?? '']];
   },
+  // Like 7, but keep the R2 body in the host and give the program a stream number.
+  54: async (state, [name, key]) => {
+    const object = await binding(state.env, text(name), 'head').get(text(key));
+    if (object === null) return [ABSENT, []];
+    return [OK, [opened(state, object.body), object.httpMetadata?.contentType ?? '']];
+  },
   8: async ({ env }, [name, key, value, type]) => {
     const httpMetadata = type.length > 0 ? { contentType: text(type) } : undefined;
     await binding(env, text(name), 'head').put(text(key), value, { httpMetadata });
