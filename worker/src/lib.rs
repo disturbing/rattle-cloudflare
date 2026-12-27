@@ -9,6 +9,7 @@ mod later;
 mod objects;
 mod queues;
 mod r2;
+mod response;
 mod rpc;
 mod sockets;
 mod streams;
@@ -79,11 +80,6 @@ enum Source {
 }
 
 impl Response {
-    pub fn new(status: u16, content_type: &str, body: Vec<u8>) -> Response {
-        let headers = vec![(String::from("content-type"), String::from(content_type))];
-        Response { status, headers, body, after: Vec::new(), source: Source::Bytes }
-    }
-
     /// Passes a stream on as the body, without the program reading it.
     pub fn stream(status: u16, content_type: &str, stream: Stream) -> Response {
         let mut response = Response::new(status, content_type, Vec::new());
@@ -109,10 +105,6 @@ impl Response {
     pub fn then(mut self, work: fn(Vec<u8>) -> Result<(), Error>, argument: Vec<u8>) -> Response {
         self.after.push(later::Job { work, argument });
         self
-    }
-
-    pub fn text(status: u16, body: &str) -> Response {
-        Response::new(status, "text/plain; charset=utf-8", body.as_bytes().to_vec())
     }
 
     pub fn json(status: u16, body: &str) -> Response {
