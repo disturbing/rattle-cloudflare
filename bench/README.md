@@ -66,6 +66,27 @@ workloads got faster. The gzipped Wasm module shrank from 92,444 to 91,922 bytes
 fresh workerd processes per build, with 10 ms resolution. This includes
 server startup and doesn't measure Cloudflare isolate startup.
 
+### Prime sieve
+
+The sieve still counts all 78,498 primes below a million and crosses out
+multiples starting at each prime's square. In the [Rattle Worker](rattle/src/main.rs),
+`while let Some(slot) = composite.get_mut(multiple)` gives the loop both its
+stopping condition and the slot to mark. The outer loop uses `get` the same
+way. With this compiler, each loop now checks the index once in Wasm.
+
+| Rattle | Primes | Standard JSON | Local startup¹ | Gzipped Wasm |
+|---|--:|--:|--:|--:|
+| Before (`0c26687`) | 4,527 µs | 574 µs | 30 ms | 91,922 B |
+| Checked lookups | 3,551 µs | 528 µs | 30 ms | 91,870 B |
+
+Median request CPU over nine rounds on an Apple M5 Max (load 87 to 98),
+Rattle `22a629a34`, Binaryen 134 and workerd 1.20261217.1. The sieve used
+less CPU in all nine pairs, with a **22% lower median**. The JSON code
+was unchanged and its timings varied considerably. Compare builds within
+this run because machine load differed from the earlier runs.
+
+¹ Process CPU through the first correct `/hello`, measured as above.
+
 ## How it is measured
 
 - **CPU time, not requests a second.** It is what Cloudflare bills and limits, and it depends less on what else the computer does.
