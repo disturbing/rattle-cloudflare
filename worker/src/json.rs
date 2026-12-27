@@ -339,7 +339,12 @@ fn quote(text: &str, out: &mut String) {
             b'"' => out.push_str("\\\""),
             b'\\' => out.push_str("\\\\"),
             b'\n' => out.push_str("\\n"),
-            other => out.push_str(&format!("\\u{:04x}", other)),
+            // The remaining bytes are controls (00..1f). Write their four hex digits
+            // directly, without formatting a temporary String for each escape.
+            other => {
+                out.push_str(if other < 16 { "\\u000" } else { "\\u001" });
+                out.push(b"0123456789abcdef"[(other & 15) as usize] as char);
+            }
         }
         start = at + 1;
         at = plain_until(bytes, start);

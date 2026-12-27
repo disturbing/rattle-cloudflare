@@ -48,6 +48,9 @@ Record the live operation, expected result, cleanup steps and any limits.
 Compare the [benchmark suite](bench/README.md) before and after on the same
 toolchain. Include JSON, primes, startup time and compressed module size.
 
+- [x] Write [JSON control escapes](bench/README.md#json-control-escapes) without temporary strings.
+- [ ] Reduce CPU time on the standard JSON and prime sieve workloads.
+
 ## G-005: Extend source proofs to more Workers
 - status: open
 - group: Source proofs
