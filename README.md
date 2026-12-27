@@ -1,106 +1,97 @@
-# rattle-cloudflare
+# Rattle for Cloudflare Workers
 
-[![Test suite](https://github.com/disturbing/rattle-cloudflare/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/disturbing/rattle-cloudflare/actions/workflows/test.yml)
+[![Tests](https://github.com/disturbing/rattle-cloudflare/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/disturbing/rattle-cloudflare/actions/workflows/test.yml)
 [![Node.js 22.19+](https://img.shields.io/badge/Node.js-22.19%2B-39764a)](https://nodejs.org/)
 [![Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-395abc)](LICENSE)
 
-Write a [Cloudflare Worker](https://developers.cloudflare.com/workers/) in
-[Rattle](https://github.com/disturbing/rattle), a Rust-like language with optional source proofs.
-Write a handler in `.rs`, call Cloudflare bindings directly and deploy WebAssembly with Wrangler.
+Write your handler in [Rattle](https://github.com/disturbing/rattle), a Rust-like language with optional source proofs.
+Wrangler runs the Rattle compiler, serves your Worker locally and deploys the WebAssembly bundle.
 
-**Early preview** · APIs may change. Source checks cover a subset of Workers.
-The generated WebAssembly and JavaScript host are unproved.
-This is an independent project, unaffiliated with Cloudflare or Anthropic.
-
-[Quickstart](#quickstart) · [Examples](#examples) · [API guide](docs/guide.md) · [Benchmarks](docs/performance.md) · [Roadmap](GOALS.md) · [Contribute](CONTRIBUTING.md)
+[Quickstart](#quickstart) · [Examples](#examples) · [API guide](docs/guide.md) · [Roadmap](#roadmap) · [Contribute](CONTRIBUTING.md)
 
 ## Quickstart
 
-Install Node.js 22.19 or newer. The compiler runs natively on Apple silicon Macs,
-ARM64 Linux and x86-64 Linux with AVX2. Linux also needs `xz`.
-On Windows and other hosts, start Docker first.
-
-Wrangler includes the local runtime. If you run workerd yourself, use
-**1.20250521.0** or newer for JavaScript Promise Integration.
-See the [toolchain table](CONTRIBUTING.md#toolchain) for tested versions.
+With **Node.js 22.19+**, create a Worker from the [Wrangler template](template).
 
 ```sh
 npx github:disturbing/rattle-cloudflare init my-worker
 cd my-worker
 npm install
-npm run dev
+npx wrangler dev
 ```
 
-The first build downloads the compiler (about 33 MB on macOS). Open the URL
-after `Ready on` to see **Hello from Rattle!**. Edit `src/main.rs` and refresh.
+Open the URL Wrangler prints. You should see **Hello from Rattle!**
+Change the greeting in [`src/main.rs`](template/src/main.rs), save and refresh.
 
-```rust
-use worker::{Request, Response, serve};
+The starter includes [`wrangler.jsonc`](template/wrangler.jsonc) with a custom build command.
+The first build downloads the compiler. Wrangler rebuilds on save.
 
-fn main() {
-    serve(handle);
-}
+<details>
+<summary>Can I use <code>wrangler init</code> or Cloudflare’s template CLI?</summary>
 
-fn handle(request: Request) -> Response {
-    match request.path() {
-        "/" => Response::text(200, "Hello from Rattle!"),
-        _ => Response::text(404, "no such page"),
-    }
-}
-```
+In Wrangler 4.177.0, `wrangler init --from-dash` downloads an existing Worker.
+For a new Rattle Worker, the quickstart handles project naming, ignore rules and coding agent skills.
 
-Wrangler rebuilds on save. Local KV, D1 and Durable Object data survive a
-reload. WebSockets close. If compilation fails, the local response shows
-the compiler error and source line.
-
-**Add storage.** Create a namespace with `npx wrangler kv namespace create USERS`
-and add the binding in `wrangler.jsonc`. The [KV handler](examples/kv-json/src/users.rs)
-shows how to read and write it. Calls look synchronous in Rattle.
-Other requests can run while yours waits.
-
-**Deploy from your new project** when you're ready to publish.
+If you already use Cloudflare’s older Create Cloudflare CLI, version 2.76.4 can fetch the
+[template directory](template) directly. Version 3 retired this workflow.
+These commands are for macOS or Linux and create a new project.
 
 ```sh
-npx wrangler login
-npm run deploy
+npm create cloudflare@2.76.4 -- my-worker --template disturbing/rattle-cloudflare/template --no-auto-update --no-git --no-deploy --no-agents
+cd my-worker
+mv gitignore .gitignore
+mkdir -p .agents
+cp -R .claude/skills .agents/
+npx wrangler dev
 ```
 
-Wrangler prints the deployed URL. If you use several Cloudflare accounts,
-set `CLOUDFLARE_ACCOUNT_ID`. The generated project also includes
-`AGENTS.md` and coding skills for Claude Code and Codex.
+The template already contains `AGENTS.md`. The copy step makes its Rattle skill available to Codex.
+
+</details>
+
+<details>
+<summary>System requirements and troubleshooting</summary>
+
+- Apple silicon Macs, ARM64 Linux and x86-64 Linux with AVX2 run the compiler natively. Linux needs `xz`.
+- On Windows, Intel Macs and other hosts, start Docker before running Wrangler.
+- Wrangler includes workerd. Self-hosting requires workerd **1.20250521.0** or later. See the [tested versions](CONTRIBUTING.md#toolchain).
+- If a build fails, refresh the local URL to see the compiler error and source line.
+
+</details>
+
+### Deploy
+
+Run these commands from `my-worker`. The dry run checks the bundle locally. The last command publishes it.
+
+```sh
+npx wrangler deploy --dry-run
+npx wrangler login
+npx wrangler deploy
+```
 
 ## Examples
 
-| Start with | Learn how to |
+| Build | Start with |
 | --- | --- |
-| [KV and JSON](examples/kv-json/src/users.rs) | Handle reads, writes and upstream requests |
-| [Storage](examples/storage/src/main.rs) | Store objects in R2 and query D1 |
-| [Events](examples/events/src/main.rs) | Handle queues, cron triggers and Durable Object alarms |
-| [Chat](examples/chat/src/main.rs) | Manage WebSockets in a Durable Object |
-| [Platform](examples/platform/src/main.rs) | Run Workflows and use platform bindings |
-| [RPC](examples/rpc/src/main.rs) | Expose methods to other Workers |
-| [Rules](examples/rules/src/limits.rt) | Specify and prove properties of a function |
+| A JSON API | [KV reads and writes](examples/kv-json/src/users.rs) · [R2 and D1](examples/storage/src/main.rs) |
+| A background job | [Cron and queues](examples/events/src/main.rs) · [Workflows](examples/platform/src/main.rs) |
+| A chat room | [WebSockets and Durable Objects](examples/chat/src/main.rs) |
+| A service for other Workers | [RPC methods](examples/rpc/src/main.rs) |
+| A function with a checked contract | [Rules](examples/rules/src/limits.rt) · [Proof guide](docs/guide.md#prove-it-optional) |
 
-See the [binding support table](docs/guide.md#what-is-covered) for live tests,
-workerd coverage and untested APIs. The [proof guide](docs/guide.md#prove-it-optional)
-explains what `rattle-cloudflare check` can guarantee.
+**Early preview.** APIs may change. Source proofs cover a subset of handlers.
+The WebAssembly output and JavaScript host are unproved.
+See [binding coverage](docs/guide.md#what-is-covered) and [benchmarks](docs/performance.md).
 
 ## Roadmap
 
 [![Goal completion by area](https://roadmap.rattled.dev/disturbing/rattle-cloudflare.svg?view=progress)](https://roadmap.rattled.dev/disturbing/rattle-cloudflare?view=progress)
 
-[Grouped checklist](https://roadmap.rattled.dev/disturbing/rattle-cloudflare?group=1) · [Timeline](https://roadmap.rattled.dev/disturbing/rattle-cloudflare?view=timeline) · [Open goals](https://roadmap.rattled.dev/disturbing/rattle-cloudflare?top=10&hideDone=1)
+[🟢 Open goals](https://roadmap.rattled.dev/disturbing/rattle-cloudflare?top=10&hideDone=1) · [📋 Grouped checklist](https://roadmap.rattled.dev/disturbing/rattle-cloudflare?group=1) · [🗓️ Timeline](https://roadmap.rattled.dev/disturbing/rattle-cloudflare?view=timeline)
 
-✅ **Shipped** · Native compiler downloads, WebAssembly builds and source checks for simple handlers.
+The image refreshes every six hours from [GOALS.md](GOALS.md).
+Pick a goal and follow the [contributor guide](CONTRIBUTING.md) to run the examples and tests locally.
 
-🟢 **Up next** · Request metadata and manual redirects. The [ordered goals](GOALS.md)
-include acceptance criteria and follow-up work.
+---
 
-## Contributing
-
-Try the local KV example, run the tests or pick an open goal.
-The [contributor guide](CONTRIBUTING.md) covers setup, the code layout and
-how to verify changes without a Cloudflare account.
-
-Built with [disturbing/rattle](https://github.com/disturbing/rattle), a fork of
-[Anthropic's Rattle](https://github.com/anthropics/rattle). Licensed under [Apache 2.0](LICENSE).
+[Apache 2.0](LICENSE) · Built with [disturbing/rattle](https://github.com/disturbing/rattle), a fork of [Anthropic’s Rattle](https://github.com/anthropics/rattle). Independent of Cloudflare and Anthropic.

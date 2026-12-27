@@ -1,8 +1,37 @@
-# A Cloudflare Worker in Rattle
+# Your Rattle Worker
 
-- `npm run dev` runs it on this computer, and again after every change in `src`.
-- `npm run deploy` puts it on Cloudflare.
+Edit [`src/main.rs`](src/main.rs) to handle requests. Wrangler runs the Rattle compiler
+using the build command in [`wrangler.jsonc`](wrangler.jsonc).
 
-The code is in `src/main.rs`. What it can use (KV, D1, Durable Objects, Workflows, AI and more) is in the
-[README of rattle-cloudflare](https://github.com/disturbing/rattle-cloudflare). For now, compiling needs Docker on Windows and on Macs with
-Intel processors.
+## Run locally
+
+Use Node.js 22.19 or later. On Linux, install `xz`. On Windows or Intel Macs, start Docker.
+
+```sh
+npm install
+npx wrangler dev
+```
+
+Open the printed URL to see **Hello from Rattle!** Save a change and refresh.
+The first build downloads the compiler. Wrangler regenerates `build/` on each save.
+
+## Add a binding
+
+Open `wrangler.jsonc` to find commented examples for KV, D1, R2 and other services.
+For KV, create a namespace with `npx wrangler kv namespace create USERS`, then
+add the returned binding to your config. See the [KV handler](https://github.com/disturbing/rattle-cloudflare/blob/main/examples/kv-json/src/users.rs).
+
+## Deploy
+
+```sh
+npx wrangler deploy --dry-run
+npx wrangler login
+npx wrangler deploy
+```
+
+The dry run builds the bundle locally. The final command publishes it to Cloudflare.
+If you have multiple accounts, set `CLOUDFLARE_ACCOUNT_ID` first.
+
+The included npm scripts also support `npm run dev` and `npm run deploy`.
+
+[Examples](https://github.com/disturbing/rattle-cloudflare#examples) · [Worker roadmap](https://roadmap.rattled.dev/disturbing/rattle-cloudflare?view=progress)
