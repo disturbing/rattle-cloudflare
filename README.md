@@ -20,6 +20,10 @@ Install Node.js 22.19 or newer. The compiler runs natively on Apple silicon Macs
 ARM64 Linux and x86-64 Linux with AVX2. Linux also needs `xz`.
 On Windows and other hosts, start Docker first.
 
+Wrangler includes the local runtime. If you run workerd yourself, use
+**1.20250521.0** or newer for JavaScript Promise Integration.
+See the [toolchain table](CONTRIBUTING.md#toolchain) for tested versions.
+
 ```sh
 npx github:disturbing/rattle-cloudflare init my-worker
 cd my-worker
