@@ -12,6 +12,7 @@ fn main() {
         .method("default", "add", add)
         .method("default", "reverse", reverse)
         .method("default", "echo", echo)
+        .method("default", "bundle", bundle)
         .method("default", "shout", shout)
         .method("default", "same", same)
         .method("default", "report", report)
@@ -52,6 +53,11 @@ fn echo(arguments: Arguments) -> Result<Answer, Error> {
         }
     }
     Ok(Answer::Json(Json::object(vec![("values", Json::List(arguments.values)), ("file", size)])))
+}
+
+/// Return the arguments in a list, keeping nested bytes as Uint8Arrays for the caller.
+fn bundle(arguments: Arguments) -> Result<Answer, Error> {
+    Ok(Answer::JsonWithBytes(Json::List(arguments.values), arguments.blobs))
 }
 
 /// Reads a stream in parts.

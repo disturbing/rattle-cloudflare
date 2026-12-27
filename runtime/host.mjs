@@ -131,6 +131,14 @@ const revive = (json, blobs) => JSON.parse(json, (_key, value) => {
   return value;
 });
 
+// Only the exact byte stand-in is special in an RPC result. Keep dates, streams and other JSON literal.
+const reviveBytes = (json, blobs) => JSON.parse(json, (_key, value) => {
+  if (value === null || typeof value !== 'object' || !Object.hasOwn(value, '$bytes') || Object.keys(value).length !== 1) return value;
+  const index = value.$bytes;
+  if (!Number.isSafeInteger(index) || index < 0 || index >= blobs.length) throw new TypeError('invalid $bytes index in RPC result');
+  return blobs[index];
+});
+
 const plain = (value) => JSON.stringify(value, (_key, inner) => {
   if (typeof inner === 'bigint') return String(inner);
   if (inner instanceof Map) return Object.fromEntries(inner);
@@ -538,8 +546,9 @@ Object.assign(operations, {
   47: async (state, [name, worker, ...request]) =>
     received(state, await binding(state.env, text(name), 'get').get(text(worker)).fetch(...outgoing(request))),
   // What a method that another Worker called gives: JSON, bytes, or an open stream.
-  48: async (state, [kind, value]) => {
+  48: async (state, [kind, value, ...blobs]) => {
     if (text(kind) === 'json') state.output = JSON.parse(text(value));
+    else if (text(kind) === 'json-bytes') state.output = reviveBytes(text(value), blobs);
     else if (text(kind) === 'bytes') state.output = value;
     else {
       const thing = held(state, value);

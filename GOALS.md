@@ -85,7 +85,9 @@ a workerd test for each feature.
 - stage: later
 - scope: worker/src, runtime, examples/rpc, test
 
-Round-trip functions, `RpcTarget` objects and bytes inside JSON results.
+- [x] Round-trip [nested bytes](docs/guide.md#bytes-inside-rpc-results) from JavaScript through a Rattle method and back.
+- [ ] Preserve nested bytes when Rattle calls a binding.
+- [ ] Round-trip functions and `RpcTarget` objects.
 
 ## G-009: Integrate more compute and database services
 - status: open

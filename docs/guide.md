@@ -82,7 +82,29 @@ message. `arguments.props` is what the caller's binding was configured with, so 
 --entrypoint Admin --object Counter`. From Rattle, call a method with `Binding::new("MATHS").call("add", vec![..]).json()?`, or on an
 object with `DurableObjects::new("COUNTERS").call("name", "increment", vec![..]).json()?`. [`examples/rpc`](../examples/rpc/src/main.rs) has all of it.
 
-Functions and objects with methods of their own (`RpcTarget`) can't be passed either way, and bytes inside a JSON result become lists of numbers.
+Functions and objects with methods of their own (`RpcTarget`) can't be passed either way.
+
+#### Bytes inside RPC results
+
+Use `Answer::JsonWithBytes` to return a record or list containing binary data to JavaScript.
+An object with just `{"$bytes": 0}` refers to the first byte buffer, `{"$bytes": 1}` to the second, and so on.
+The JavaScript caller gets a `Uint8Array` at each of those positions.
+
+```rust
+fn attachment(arguments: Arguments) -> Result<Answer, Error> {
+    let file = Json::object(vec![("$bytes", Json::int(0))]);
+    let result = Json::object(vec![("name", Json::text("data.bin")), ("file", file)]);
+    Ok(Answer::JsonWithBytes(result, vec![Vec::from(arguments.bytes(0)?)]))
+}
+```
+
+The [`bundle` example](../examples/rpc/src/main.rs) reuses the incoming `arguments.values` and
+`arguments.blobs`. A missing or invalid index rejects the call. Reserve single-key `$bytes` objects
+for these references. Use `Answer::Json` to return them literally.
+
+This behavior is tested in workerd. If you match every `Answer` variant explicitly, add a
+`JsonWithBytes` arm. When Rattle calls a binding, nested bytes still arrive as lists of numbers.
+Top-level bytes still use `Answer::Bytes`.
 
 ### Work after the answer (`waitUntil`)
 
