@@ -83,6 +83,8 @@ explains what `rattle-cloudflare check` can guarantee.
 
 ## Roadmap
 
+[![Project goals and open tasks](https://roadmap.rattled.dev/disturbing/rattle-cloudflare.svg)](https://roadmap.rattled.dev/disturbing/rattle-cloudflare)
+
 ✅ **Shipped** · Native compiler downloads, WebAssembly builds and source checks for simple handlers.
 
 🟢 **Up next** · Request metadata and manual redirects. The [ordered goals](GOALS.md)
