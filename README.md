@@ -87,7 +87,9 @@ explains what `rattle-cloudflare check` can guarantee.
 
 ## Roadmap
 
-[![Project goals and open tasks](https://roadmap.rattled.dev/disturbing/rattle-cloudflare.svg)](https://roadmap.rattled.dev/disturbing/rattle-cloudflare)
+[![Goal completion by area](https://roadmap.rattled.dev/disturbing/rattle-cloudflare.svg?view=progress)](https://roadmap.rattled.dev/disturbing/rattle-cloudflare?view=progress)
+
+[Grouped checklist](https://roadmap.rattled.dev/disturbing/rattle-cloudflare?group=1) · [Timeline](https://roadmap.rattled.dev/disturbing/rattle-cloudflare?view=timeline) · [Open goals](https://roadmap.rattled.dev/disturbing/rattle-cloudflare?top=10&hideDone=1)
 
 ✅ **Shipped** · Native compiler downloads, WebAssembly builds and source checks for simple handlers.
 
