@@ -1,0 +1,153 @@
+# Worker reference
+
+[Quickstart](../README.md) · [Handlers](#handlers) · [Source proofs](#prove-it-optional) · [Runtime](#how-it-works)
+
+## What is covered
+
+**Live** was tried by hand on Cloudflare, **workerd** is tested on every change in Cloudflare's own runtime, and **stand-in** is tested against an
+imitation of the service. **Untested** should work by its documentation, but nobody has tried it.
+
+| Events | How | Tested |
+|---|---|---|
+| Requests, whole or streamed | `.fetch`, `.fetch_streamed` | workerd, live |
+| Cron, queues, email, tail | `.scheduled`, `.queue`, `.email`, `.tail` | workerd; cron and queues: live |
+| Durable Objects: requests, alarms, WebSockets | `.object`, `.websocket` | workerd, live |
+| Workflows | `.workflow` | workerd, live |
+| Methods for other Workers (RPC) | `.method`, `.object_method` | workerd, live |
+| Work after the answer (`waitUntil`) | `wait_until`, `Response::then` | workerd, live |
+
+| Bindings and calls | How | Tested |
+|---|---|---|
+| KV, R2, D1, queues, Durable Objects, service bindings, variables, secrets | `Kv`, `R2`, `D1`, `Queue`, `DurableObjects`, `Service`, `variable` | workerd, live |
+| Workflows | `Workflows` starts and asks; `Steps` does steps, retries, sleeps, waits for events | workerd, live |
+| Methods of other Workers and of Durable Objects, and serving them (RPC) | `Binding`, `DurableObjects::call`, `Worker::method`, `Worker::object_method` | workerd, live |
+| Workers AI, AI Gateway | `Ai`: `run`, `run_streamed`, `gateway` | stand-in, live |
+| Vectorize, Images | `Binding` | live: upsert, query and get; size and format, and making one smaller |
+| Cache, rate limits, static assets | `Cache`, `RateLimit`, `Service` | workerd; cache and rate limits: live; assets: stand-in |
+| Workers for Platforms | `Dispatch` | stand-in |
+| TCP, WebSockets to and from other servers | `Tcp`, `WebSocket` | workerd, live |
+| Analytics Engine, version metadata | `Binding` | workerd |
+| Hyperdrive | `Tcp::hyperdrive`: a connection only, as there is no Postgres or MySQL client yet | untested |
+| mTLS certificates, VPC services | `Service`, as they have only `fetch` | untested |
+| AI Search, Stream, Browser, email sending, Pipelines, K2, Secrets Store, Flagship, and others | `Binding`, by the names in Cloudflare's documentation | untested |
+
+`Binding` calls any method that takes and gives JSON, bytes, streams or responses:
+
+```rust
+let matches = Binding::new("INDEX").call("query", vec![vector, options]).json()?;
+```
+
+It can't pass a function, so an API that takes a callback needs support of its own, as Workflows have.
+
+## Handlers
+
+### Other events
+
+`serve` is for a Worker that only answers requests. `Worker` takes a handler for each kind of event:
+
+```rust
+fn main() {
+    Worker::new()
+        .fetch(handle)
+        .scheduled(tick)
+        .queue(consume)
+        .object("Counter", count, ring)   // a Durable Object: its requests, and its alarm
+        .run();
+}
+```
+
+There are also `.workflow("Order", order)`, `.email(receive)`, `.tail(watch)`, `.websocket(..)` for a Durable Object, and
+`.fetch_streamed(handle)`, which gives a request's body in parts.
+
+### Methods for other Workers (RPC)
+
+```rust
+fn main() {
+    Worker::new()
+        .fetch(handle)
+        .method("default", "add", add)                    // env.MATHS.add(1, 2) in JavaScript
+        .method("Admin", "whoami", whoami)                // for bindings with "entrypoint": "Admin"
+        .object("Counter", count, ring)
+        .object_method("Counter", "increment", increment) // on a Durable Object
+        .run();
+}
+
+fn add(arguments: Arguments) -> Result<Answer, Error> {
+    Ok(Answer::Json(Json::int(arguments.int(0)? + arguments.int(1)?)))
+}
+```
+
+A method takes JSON, bytes, dates and streams, and gives JSON, bytes, a stream or a response. An error reaches the caller as its
+message. `arguments.props` is what the caller's binding was configured with, so a method can trust it. Build with `--entrypoint default
+--entrypoint Admin --object Counter`. From Rattle, call a method with `Binding::new("MATHS").call("add", vec![..]).json()?`, or on an
+object with `DurableObjects::new("COUNTERS").call("name", "increment", vec![..]).json()?`. [`examples/rpc`](../examples/rpc/src/main.rs) has all of it.
+
+Functions and objects with methods of their own (`RpcTarget`) can't be passed either way, and bytes inside a JSON result become lists of numbers.
+
+### Work after the answer (`waitUntil`)
+
+```rust
+wait_until(log_visit, path.as_bytes().to_vec());   // anywhere: a request, a method, a cron, a helper
+Response::text(202, "accepted").then(send_mail, body)
+```
+
+- Nobody waits for this work, and an error in it is logged without changing the answer. The jobs run one after another, whatever fails before.
+  After a panic, though, nothing more of the event runs.
+- From the call of `wait_until` on, the event goes on even if the client leaves. Without it, Cloudflare cancels a request whose client left,
+  between any two calls: put writes that belong together after a `wait_until`, or in it. `.then` starts to count at the response.
+- Cloudflare stops the work 30 seconds after the response, or after the client left. Send what is longer, or must not be lost, to a `Queue`.
+
+### Names for the build
+
+Name the class of each Durable Object and Workflow to the build as well, with `--object Counter` and `--workflow Order`. Every event starts from the same clean state, so what an
+object has to remember goes in its storage. [`examples/events`](../examples/events/src/main.rs) has all of these, and
+[`examples/chat`](../examples/chat/src/main.rs) has WebSockets, and [`examples/platform`](../examples/platform/src/main.rs) has the rest.
+
+## Prove it (optional)
+
+This works on Macs with Apple silicon and on x86-64 Linux. Install the compiler with the recorded proofs of its library, about 3 GB on disk:
+
+```sh
+curl -fsSL https://github.com/disturbing/rattle/releases/download/toolchain-22a629a34/install.sh | RATTLE_PROOFS=1 sh
+npx rattle-cloudflare check src/main.rs
+```
+
+This proves that your Worker's source never panics, whatever the request is and whatever the host answers: no wrong index, no overflow, no
+`unwrap` that fails. If something can panic, it names the line. It is separate from the build, which proves nothing and stays fast.
+
+**Rules of your own** go on functions in a `.rt` module that starts with `#![dialect(Rust)]`, as in [`examples/rules`](../examples/rules/src/limits.rt):
+
+```rust
+pub fn page_size(asked: u32) -> u32
+    ensures in_range { 1 ≤ result × result ≤ 100 }
+{
+    asked.max(1).min(100)
+}
+```
+
+- **It covers the source,** not the Wasm file, `wasm-opt` or the host. It reads the library as x86-64 programs use it. WebAssembly has its own
+  version of one part, `mul_add` for floats, which `sin`, `exp` and others use, and no proof covers that. It doesn't cover running out of stack, memory or time either.
+- **Each pass lists what it assumes,** such as the simple stand-in that it uses for `serve`.
+- **It takes Workers that use `serve`.** It refuses those that use `Worker::new()`, `Json` or `Binding`, since these have no proofs yet.
+- **The first check takes about a minute,** and one after an edit 7 to 14 seconds.
+
+## Good to know
+
+- **D1 numbers** pass through JavaScript: an integer beyond 2^53 is refused, and a whole `REAL` such as 2.0 comes back as an integer.
+- **Memory:** an isolate has 128 MB for all its requests. Each running request's instance has a stack of 1 MiB and a heap.
+- **Checked as it runs.** A wrong index or an overflow ends the request with a 500, as code is in Rattle's Rust dialect. The build refuses a
+  `.rt` file without `#![dialect(Rust)]`, where they would go unnoticed.
+- **The WebAssembly isn't proved,** also when [`check`](#prove-it-optional) has proved the source. The compiler's WebAssembly backend is unproved, and `wasm-opt` and
+  the host are too. The plan is a proof of the backend in `disturbing/rattle`.
+
+## How it works
+
+1. `bin/compile.sh` compiles the `worker` crate and the app to WebAssembly, with the library that comes compiled with the compiler.
+2. `wasm-opt` optimizes the module.
+3. `runtime/host.mjs` runs the module's `main` once for each event, in an instance as good as new: a finished one is
+   put back exactly as it was before it is used again, and one that panicked never is.
+4. The program asks for its event, KV, `fetch` and the rest over descriptor 3, with ordinary `read` and `write` calls. A read suspends the
+   program (JSPI) until the promise resolves, so Rattle code blocks and the isolate doesn't.
+
+`toolchain.json` pins one [release of `disturbing/rattle`](https://github.com/disturbing/rattle/releases/tag/toolchain-22a629a34) by the SHA-256 of its archives:
+the compiler, its WebAssembly backend and the library. Only `bin/compile.sh` knows how the compiler is called.
