@@ -18,7 +18,8 @@ const library = ['core', 'os', 'access', 'global', 'alloc', 'heap', 'std'];
 // The modules of `worker` that have no proof. The verdict refuses a program that needs one of their functions.
 const unproved = {
   events: '`Worker` and its handlers (`serve` has a stand-in)', later: '`wait_until`', objects: 'Durable Objects', rpc: 'methods for other Workers',
-  sockets: 'WebSockets of Durable Objects', workflows: 'Workflows', json: '`Json`', bindings: '`Binding`, `Ai`, `Cache` and others that use `Json`',
+  sockets: 'WebSockets of Durable Objects', workflows: 'Workflows', json: '`Json::parse`, `write`, `as_i64` and `JsonRef`',
+  bindings: '`Binding`, `Ai`, `Cache` and other generic bindings',
 };
 // Says for the whole crate that no function panics. It goes on the first line, so that the lines keep their numbers.
 const marks = '#![dialect(Rust)] #![never_panics] ';

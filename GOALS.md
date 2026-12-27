@@ -57,6 +57,7 @@ toolchain. Include JSON, primes, startup time and compressed module size.
 - stage: later
 - scope: check, bin/check.mjs, worker/src, examples/rules
 
+- [x] Prove [owned JSON construction and lookups](worker/src/json_value.rs) and reject an unchecked conversion.
 - [ ] Cover handlers registered with `Worker::new()`.
 - [ ] Support `Json` and `Binding`.
 - [ ] Express a rule about the returned response and reject a planted violation.
