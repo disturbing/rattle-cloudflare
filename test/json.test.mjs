@@ -14,6 +14,7 @@ const tool = fileURLToPath(new URL('../bin/rattle-cloudflare.mjs', import.meta.u
 
 // The body has the texts, each after its size. The answer has a line for each, as `write` puts no line break in its own.
 const main = `use worker::{Error, Json, JsonRef, Request, Response, serve};
+use std::borrow::Cow;
 
 fn main() {
     serve(handle);
@@ -40,6 +41,11 @@ fn line(path: &str, text: &str) -> Result<String, Error> {
     match path {
         "/json" => Ok(Json::parse(text)?.write()),
         "/ref" => Ok(owned(&JsonRef::parse(text)?).write()),
+        "/storage" => Ok(String::from(match JsonRef::parse(text)? {
+            JsonRef::Text(Cow::Borrowed(_)) => "borrowed",
+            JsonRef::Text(Cow::Owned(_)) => "owned",
+            _ => "not a string",
+        })),
         "/whole" => {
             let (one, other) = (Json::parse(text)?.as_i64(), JsonRef::parse(text)?.as_i64());
             Ok(if one == other { format!("{:?}", one) } else { String::from("they differ") })
@@ -179,6 +185,22 @@ test('every control character has the same spelling in object keys and values', 
     + String.raw`\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f`;
   const expected = `{"${escaped}":"é${escaped} 😀"}`;
   for (const path of ['/json', '/ref']) assert.deepEqual(await ask(path, [input]), [expected]);
+});
+
+test('plain strings stay borrowed up to an escape, a control byte or the end', async () => {
+  const prefix = 'é漢😀 '.repeat(1024);
+  const plain = JSON.stringify(prefix);
+  const escaped = `"${prefix}\\u0061"`;
+  assert.deepEqual(await ask('/storage', ['""', plain, escaped]), ['borrowed', 'borrowed', 'owned']);
+  const end = 1 + Buffer.byteLength(prefix);
+  for (const path of ['/json', '/ref']) {
+    assert.deepEqual(await ask(path, [plain, escaped]), [plain, JSON.stringify(prefix + 'a')]);
+    const truncated = `"${prefix}`;
+    const error = `error: not JSON, at byte ${end}`;
+    assert.deepEqual(await ask(path, [truncated, truncated + '\0"', truncated + '\\']), [
+      error, error, `error: not JSON, at byte ${end + 2}`,
+    ]);
+  }
 });
 
 test('128 levels are read, and no more', async () => {
