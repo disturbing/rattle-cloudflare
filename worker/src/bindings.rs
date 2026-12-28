@@ -56,6 +56,8 @@ pub enum Answer {
     Json(Json),
     /// An RPC reply or a result of Call::send_with_bytes(). Each `{"$bytes": n}` in the JSON refers to blob n, starting at zero.
     JsonWithBytes(Json, Vec<Vec<u8>>),
+    /// Return a function or RpcTarget from the current call, by top-level argument index.
+    Reference(usize),
     Bytes(Vec<u8>),
     Stream(Stream),
     Response(Response),

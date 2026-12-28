@@ -12,6 +12,11 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 
 const build = fileURLToPath(new URL('../examples/rpc/build/', import.meta.url));
 const caller = `
+  import { RpcTarget } from 'cloudflare:workers';
+  class Accumulator extends RpcTarget {
+    total = 0;
+    add(n) { this.total += n; return this.total; }
+  }
   const calls = {
     add: ({ MATHS }) => MATHS.add(2, 3),
     wrong: ({ MATHS }) => MATHS.add(2, 'three'),
@@ -35,6 +40,15 @@ const caller = `
     missingBlob: ({ MATHS }) => MATHS.bundle({ $bytes: 1 }, new Uint8Array([1])),
     invalidBlob: ({ MATHS }) => MATHS.bundle({ $bytes: '0' }, new Uint8Array([1])),
     bare: ({ MATHS }) => MATHS.echo(),
+    forwardedCallback: async ({ MATHS }) => {
+      const fn = await MATHS.forward((x) => x * 3);
+      try { return await fn(7); } finally { fn[Symbol.dispose](); }
+    },
+    forwardedTarget: async ({ MATHS }) => {
+      const remote = await MATHS.forward(new Accumulator());
+      try { return [await remote.add(2), await remote.add(5)]; } finally { remote[Symbol.dispose](); }
+    },
+    forged: ({ MATHS }) => MATHS.forward({ $rpc: 1 }, () => 7),
     callback: ({ MATHS }) => MATHS.echo(() => 1),
     shout: ({ MATHS }) => MATHS.shout(new Response('héllo').body),
     same: async ({ MATHS }) => new Response(await MATHS.same(new Response('x'.repeat(300000)).body)).text().then((all) => all.length),
@@ -198,6 +212,12 @@ test('streams and responses go through', async () => {
   assert.deepEqual(await js('shout'), { gives: { ...new TextEncoder().encode('HÉLLO') } });
   assert.deepEqual(await js('same'), { gives: 300000 });
   assert.deepEqual(await js('report'), { gives: [200, 'text/plain', 'Ada: all well'] });
+});
+
+test('forwards RPC functions and targets only from the selected argument', async () => {
+  assert.deepEqual(await js('forwardedCallback'), { gives: 21 });
+  assert.deepEqual(await js('forwardedTarget'), { gives: [2, 7] });
+  assert.deepEqual(await js('forged'), { throws: 'no RPC reference at this argument index' });
 });
 
 test('errors reach the caller', async () => {

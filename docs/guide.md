@@ -213,7 +213,27 @@ message. `arguments.props` is what the caller's binding was configured with, so 
 --entrypoint Admin --object Counter`. From Rattle, call a method with `Binding::new("MATHS").call("add", vec![..]).json()?`, or on an
 object with `DurableObjects::new("COUNTERS").call("name", "increment", vec![..]).json()?`. [`examples/rpc`](../examples/rpc/src/main.rs) has all of it.
 
-Functions and objects with methods of their own (`RpcTarget`) can't be passed either way.
+#### Forward a callback or an RPC target
+
+Register `.method_with_references("default", "forward", forward)` for a method
+that accepts top-level JavaScript functions and `RpcTarget` objects. Return
+`Ok(Answer::Reference(0))` to pass the first argument back. The host checks
+the actual argument slot and duplicates its RPC handle. A JSON object such
+as `{"$rpc":0}` cannot select a different slot or create a handle.
+
+```js
+const callback = await env.MATHS.forward(n => n * 3);
+try {
+  return await callback(7);
+} finally {
+  callback[Symbol.dispose]();
+}
+```
+
+The [caller owns the returned stub](https://developers.cloudflare.com/workers/runtime-apis/rpc/lifecycle/).
+Normal `.method()` registrations keep rejecting references. This API forwards
+an existing argument. It does not define new remote functions in Rattle or
+support references inside records or arrays.
 
 #### Bytes inside RPC results
 

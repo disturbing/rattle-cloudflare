@@ -91,14 +91,13 @@ Add a runnable example and a workerd test for each feature.
 - [x] [Streaming tail handlers](docs/guide.md#receive-streaming-traces)
 
 ## G-008: Support richer RPC values
-- status: open
+- status: done
 - group: Worker APIs
-- stage: later
 - scope: worker/src, runtime, examples/rpc, test
 
 - [x] Round-trip [nested bytes](docs/guide.md#bytes-inside-rpc-results) from JavaScript through a Rattle method and back.
 - [x] Preserve nested bytes when Rattle calls a binding with [`send_with_bytes()`](docs/guide.md#bytes-inside-rpc-results).
-- [ ] Round-trip functions and `RpcTarget` objects.
+- [x] Round-trip [functions and `RpcTarget` objects](docs/guide.md#forward-a-callback-or-an-rpc-target) as top-level arguments.
 
 ## G-009: Integrate more compute and database services
 - status: open

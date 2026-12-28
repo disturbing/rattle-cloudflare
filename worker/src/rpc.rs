@@ -74,6 +74,7 @@ pub(crate) struct Method {
     pub class: String,
     pub name: String,
     pub handler: fn(Arguments) -> Result<Answer, Error>,
+    pub references: bool,
 }
 
 pub(crate) struct ObjectMethod {
@@ -82,9 +83,16 @@ pub(crate) struct ObjectMethod {
     pub handler: fn(&ObjectContext, Arguments) -> Result<Answer, Error>,
 }
 
-fn arguments(mut event: Fields) -> Result<Arguments, Error> {
+fn arguments(mut event: Fields, references: bool) -> Result<Arguments, Error> {
     let props = Json::parse(&text(event.next()))?;
-    let Json::List(values) = Json::parse(&text(event.next()))? else {
+    let mut payload = Json::parse(&text(event.next()))?;
+    if let Some(values) = payload.get("references") {
+        if !references {
+            return Err(Error(String::from("a Rattle Worker takes only data, bytes and streams as arguments")));
+        }
+        payload = values.clone();
+    }
+    let Json::List(values) = payload else {
         return Err(Error(String::from("the host gives a list of arguments")));
     };
     Ok(Arguments { values, props, blobs: event.collect() })
@@ -92,6 +100,7 @@ fn arguments(mut event: Fields) -> Result<Arguments, Error> {
 
 fn finish(answer: Answer) -> Result<(), Error> {
     match answer {
+        Answer::Reference(index) => wire::call(48, &["reference".as_bytes(), index.to_string().as_bytes()])?,
         Answer::Json(value) => wire::call(48, &["json".as_bytes(), value.write().as_bytes()])?,
         Answer::JsonWithBytes(value, blobs) => {
             let json = value.write();
@@ -113,7 +122,7 @@ pub(crate) fn run(methods: &Vec<Method>, mut event: Fields) -> Result<(), Error>
     let name = text(event.next());
     for method in methods.iter() {
         if method.class == class && method.name == name {
-            return finish((method.handler)(arguments(event)?)?);
+            return finish((method.handler)(arguments(event, method.references)?)?);
         }
     }
     Err(Error(format!("{class} has no method {name}")))
@@ -123,7 +132,7 @@ pub(crate) fn run_object(methods: &Vec<ObjectMethod>, class: &str, context: &Obj
     let name = text(event.next());
     for method in methods.iter() {
         if method.class == class && method.name == name {
-            return finish((method.handler)(context, arguments(event)?)?);
+            return finish((method.handler)(context, arguments(event, false)?)?);
         }
     }
     Err(Error(format!("{class} has no method {name}")))

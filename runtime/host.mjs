@@ -155,10 +155,16 @@ const plain = (value, blobs) => JSON.stringify(value, (_key, inner) => {
 }) ?? 'null';
 
 // The arguments of a method that another Worker calls: as JSON with stand-ins, and then the bytes that they stand for.
-// What has no stand-in, such as a function, is an error, as it would be lost otherwise.
+// Top-level RPC stubs stay in this invocation. Only the host can turn an argument index back into a capability.
 function pack(state, values) {
   const blobs = [];
-  const json = JSON.stringify(values, function (key, inner) {
+  const data = values.map((value, index) => {
+    if (typeof value !== 'function' || typeof value.dup !== 'function') return value;
+    state.references ??= new Map();
+    state.references.set(index, value);
+    return { $rpc: index };
+  });
+  const json = JSON.stringify(data, function (key, inner) {
     const value = this[key];  // A date has already become a string in `inner`.
     if (value instanceof Date) return { $date: value.getTime() };
     if (value instanceof ArrayBuffer) return { $bytes: blobs.push(new Uint8Array(value)) - 1 };
@@ -172,7 +178,8 @@ function pack(state, values) {
     if (!isPlain || typeof value === 'function') throw new TypeError('a Rattle Worker takes only data, bytes and streams as arguments');
     return inner;
   });
-  return [json, ...blobs];
+  // An outer object identifies calls requiring explicit opt-in, independent of the caller's data.
+  return [state.references ? '{"references":' + json + '}' : json, ...blobs];
 }
 
 async function answer(state, value, keepBytes) {
@@ -572,6 +579,11 @@ Object.assign(operations, {
     if (text(kind) === 'json') state.output = JSON.parse(text(value));
     else if (text(kind) === 'json-bytes') state.output = reviveBytes(text(value), blobs);
     else if (text(kind) === 'bytes') state.output = value;
+    else if (text(kind) === 'reference') {
+      const ref = state.references?.get(Number(text(value)));
+      if (!ref) throw new TypeError('no RPC reference at this argument index');
+      state.output = ref.dup();
+    }
     else {
       const thing = held(state, value);
       if (thing.reader) throw new Error('a part of this stream was already read');

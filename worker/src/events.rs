@@ -142,7 +142,13 @@ impl Worker {
     /// A method that Workers with a service binding to this one can call. The entrypoint is `default`, or the name that their
     /// binding has as its `entrypoint`. Name it to the build too, with `--entrypoint`. An error reaches the caller as its message.
     pub fn method(mut self, entrypoint: &str, name: &str, handler: fn(Arguments) -> Result<Answer, Error>) -> Worker {
-        self.methods.push(Method { class: String::from(entrypoint), name: String::from(name), handler });
+        self.methods.push(Method { class: String::from(entrypoint), name: String::from(name), handler, references: false });
+        self
+    }
+
+    /// Accept top-level RPC references for forwarding with Answer::Reference.
+    pub fn method_with_references(mut self, entrypoint: &str, name: &str, handler: fn(Arguments) -> Result<Answer, Error>) -> Worker {
+        self.methods.push(Method { class: String::from(entrypoint), name: String::from(name), handler, references: true });
         self
     }
 
