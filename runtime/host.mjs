@@ -259,10 +259,10 @@ const kept = (socket) => socket.deserializeAttachment();
 
 // Resolve secret names on each call. Never put provider errors, key material or
 // user-supplied binding names into replies, even when PEM parsing fails.
-function secret(env, name) {
+function secret(env, name, use = 'signing') {
   const key = text(name);
   const value = Object.hasOwn(env, key) ? env[key] : undefined;
-  if (typeof value !== 'string' || !value.length) throw new Error('missing signing secret');
+  if (typeof value !== 'string' || !value.length) throw new Error(`missing ${use} secret`);
   return value;
 }
 
@@ -295,6 +295,41 @@ async function signRs256({ env }, [name, data]) {
     return [OK, [new Uint8Array(await crypto.subtle.sign(algorithm, key, data))]];
   } catch {
     throw new Error('RS256 signing failed, check the PKCS#8 RSA key');
+  }
+}
+
+// AES-256-GCM. Sealed data is the nonce, the ciphertext and the tag. The program can't choose a nonce, since a second use of
+// one with the same key would give both texts away.
+const NONCE = 12, TAG = 16;
+
+async function encryptionKey(env, name, use) {
+  const value = secret(env, name, 'encryption').trim();
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(value)) throw new Error('expected an encryption secret of 32 bytes in Base64');
+  return crypto.subtle.importKey('raw', Uint8Array.from(atob(value), c => c.charCodeAt(0)), 'AES-GCM', false, [use]);
+}
+
+async function seal({ env }, [name, data, bound]) {
+  const key = await encryptionKey(env, name, 'encrypt'), iv = crypto.getRandomValues(new Uint8Array(NONCE));
+  try {
+    const parameters = { name: 'AES-GCM', iv, additionalData: bound, tagLength: TAG * 8 };
+    const encrypted = new Uint8Array(await crypto.subtle.encrypt(parameters, key, data));
+    const sealed = new Uint8Array(NONCE + encrypted.length);
+    sealed.set(iv);
+    sealed.set(encrypted, NONCE);
+    return [OK, [sealed]];
+  } catch {
+    throw new Error('AES-256-GCM encryption failed');
+  }
+}
+
+async function open({ env }, [name, sealed, bound]) {
+  const key = await encryptionKey(env, name, 'decrypt');
+  try {
+    const parameters = { name: 'AES-GCM', iv: sealed.subarray(0, NONCE), additionalData: bound, tagLength: TAG * 8 };
+    return [OK, [new Uint8Array(await crypto.subtle.decrypt(parameters, key, sealed.subarray(NONCE)))]];
+  } catch {
+    // One answer for everything, too short included, so that it helps nobody to guess.
+    throw new Error("the sealed data can't be opened");
   }
 }
 
@@ -794,6 +829,8 @@ Object.assign(operations, {
       clearTimeout(timer);
     }
   },
+  67: seal,
+  68: open,
   // Read one field on demand. Keep incoming metadata off the outgoing request and its headers.
   53: async ({ request }, [name]) => {
     const cf = request?.cf, key = text(name);

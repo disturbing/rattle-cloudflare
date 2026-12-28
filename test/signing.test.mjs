@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, createHmac, generateKeyPairSync, verify } from 'node:crypto';
+import { createDecipheriv, createHash, createHmac, generateKeyPairSync, randomBytes, verify } from 'node:crypto';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
@@ -98,4 +98,74 @@ test('a missing webhook secret or invalid App key fails closed without contactin
     assert.equal(await response.text(), 'webhook processing failed');
     assert.equal(requests, 0);
   }
+});
+
+const hex = text => Buffer.from(text, 'hex');
+const zeros = count => Buffer.alloc(count);
+/** What the fixture takes to seal and to open. */
+const framed = (content, bound = zeros(0)) => Buffer.concat([Buffer.from([bound.length]), bound, content]);
+async function answered(response) {
+  assert.equal(response.status, 200);
+  return Buffer.from(await response.arrayBuffer());
+}
+async function refused(response, message) {
+  assert.equal(response.status, 400);
+  assert.equal(await response.text(), message);
+}
+const CLOSED = "the sealed data can't be opened";
+
+// Test cases 13, 14 and 16 of "The Galois/Counter Mode of Operation (GCM)" by McGrew and Viega, those for 256-bit keys and 96-bit nonces.
+const vectors = [
+  { key: zeros(32), nonce: zeros(12), data: zeros(0), bound: zeros(0), encrypted: zeros(0), tag: hex('530f8afbc74536b9a963b4f1c4cb738b') },
+  { key: zeros(32), nonce: zeros(12), data: zeros(16), bound: zeros(0), encrypted: hex('cea7403d4d606b6e074ec5d3baf39d18'), tag: hex('d0d1c8a799996bf0265b98b5d48ab919') },
+  { key: hex('feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308'), nonce: hex('cafebabefacedbaddecaf888'),
+    data: hex('d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39'),
+    bound: hex('feedfacedeadbeeffeedfacedeadbeefabaddad2'),
+    encrypted: hex('522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662'), tag: hex('76fc6ece0f4e1768cddf8853bb2d551b') },
+];
+
+test('open reads published AES-256-GCM vectors', async t => {
+  for (const { key, nonce, data, bound, encrypted, tag } of vectors) {
+    const ask = example(t, './build/signing/', { KEY: key.toString('base64') });
+    assert.deepEqual(await answered(await ask('/open', framed(Buffer.concat([nonce, encrypted, tag]), bound))), data);
+  }
+});
+
+test('seal gives a nonce, the ciphertext and a tag, and never the same twice', async t => {
+  // As `openssl rand -base64 32` prints it, with the line break.
+  const key = randomBytes(32), ask = example(t, './build/signing/', { KEY: key.toString('base64') + '\n' }), bound = Buffer.from('row 7');
+  for (const data of [zeros(0), Buffer.from([0, 255, 13, 10, 128]), Buffer.alloc(100_000, 'x')]) {
+    const all = await Promise.all(Array.from({ length: 8 }, async () => answered(await ask('/seal', framed(data, bound)))));
+    assert.equal(new Set(all.map(it => it.subarray(0, 12).toString('hex'))).size, all.length, 'each nonce is new');
+    assert.equal(new Set(all.map(it => it.toString('hex'))).size, all.length);
+    for (const sealed of all) {
+      assert.equal(sealed.length, 12 + data.length + 16);
+      const cipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12)).setAAD(bound).setAuthTag(sealed.subarray(-16));
+      assert.deepEqual(Buffer.concat([cipher.update(sealed.subarray(12, -16)), cipher.final()]), data);
+      assert.deepEqual(await answered(await ask('/open', framed(sealed, bound))), data);
+    }
+  }
+});
+
+test('another key, other bound bytes and any change give the same error', async t => {
+  const ask = example(t, './build/signing/', { KEY: randomBytes(32).toString('base64'), OTHER_KEY: randomBytes(32).toString('base64') });
+  const bound = Buffer.from('row 7'), sealed = await answered(await ask('/seal', framed(Buffer.from('text'), bound)));
+  await refused(await ask('/open-other', framed(sealed, bound)), CLOSED);
+  for (const other of ['', 'row 8', 'row', 'row 77']) await refused(await ask('/open', framed(sealed, Buffer.from(other))), CLOSED);
+  for (let at = 0; at < sealed.length; at++) {
+    const changed = Buffer.from(sealed);
+    changed[at] ^= 1;
+    await refused(await ask('/open', framed(changed, bound)), CLOSED);
+  }
+  for (const size of [0, 11, 12, 27, sealed.length - 1]) await refused(await ask('/open', framed(sealed.subarray(0, size), bound)), CLOSED);
+  await refused(await ask('/open', framed(Buffer.concat([sealed, zeros(1)]), bound)), CLOSED);
+});
+
+test('an encryption key that is missing or malformed is refused, and not shown', async t => {
+  for (const key of [randomBytes(16), randomBytes(31), randomBytes(33)].map(it => it.toString('base64')).concat('a'.repeat(32), 'ab'.repeat(32), randomBytes(32).toString('base64').slice(0, -1), 'not Base64')) {
+    const ask = example(t, './build/signing/', { MALFORMED_KEY: key });
+    for (const path of ['/seal', '/open']) await refused(await ask(path + '-malformed', framed(zeros(40))), 'expected an encryption secret of 32 bytes in Base64');
+  }
+  const ask = example(t, './build/signing/', { NOT_CONFIGURED: '' });
+  for (const path of ['/seal', '/open']) await refused(await ask(path + '-missing', framed(zeros(40))), 'missing encryption secret');
 });
