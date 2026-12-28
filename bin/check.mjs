@@ -18,8 +18,7 @@ const library = ['core', 'os', 'access', 'global', 'alloc', 'heap', 'std'];
 // The modules of `worker` that have no proof. The verdict refuses a program that needs one of their functions.
 const unproved = {
   events: '`Worker` and its handlers (`serve` has a stand-in)', later: '`wait_until`', objects: 'Durable Objects', rpc: 'methods for other Workers',
-  sockets: 'WebSockets of Durable Objects', workflows: 'Workflows', json: '`Json::parse`, `write`, `as_i64` and `JsonRef`',
-  bindings: '`Binding`, `Ai`, `Cache` and other generic bindings',
+  sockets: 'WebSockets of Durable Objects', workflows: 'Workflows',
 };
 // Says for the whole crate that no function panics. It goes on the first line, so that the lines keep their numbers.
 const marks = '#![dialect(Rust)] #![never_panics] ';
@@ -174,7 +173,7 @@ export function goals(said, source) {
 // What a pass means. Everything that isn't proved by this run has to be in here.
 function claim({ root, rules, exceptions, compilerSays, rattle, reused }) {
   const release = /^commit (\w+)/m.exec(existsSync(join(rattle, 'BUILD-INFO')) ? readFileSync(join(rattle, 'BUILD-INFO'), 'utf8') : '')?.[1]?.slice(0, 9) ?? 'of an unknown commit';
-  const built = JSON.parse(readFileSync(join(here, 'toolchain.json'), 'utf8')).id;
+  const built = JSON.parse(readFileSync(join(here, 'toolchain.json'), 'utf8')).release;
   const list = (items) => items.map((item) => `  - ${item}`).join('\n');
   return `PROVED: ${root}${reused ? ' (nothing changed since it was proved, so no proof ran)' : ''}
 
@@ -196,7 +195,7 @@ ${list([
 
 What isn't covered:
 ${list([
-    `The Wasm file. The build uses another version of the compiler (${built}) and an unproved backend, and then wasm-opt.`,
+    `The Wasm file. The build uses the pinned compiler (${built}) and an unproved backend, and then wasm-opt.`,
     'runtime/host.mjs, Wrangler and Cloudflare.',
     'Running out of stack (1 MiB, so deep recursion) or of memory, running forever, and running too long.',
     'That the answers are right, beyond the rules above. A rule after `ensures` speaks of calls that return.',

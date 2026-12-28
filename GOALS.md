@@ -65,7 +65,7 @@ toolchain. Include JSON, primes, startup time and compressed module size.
 
 - [x] Prove [owned JSON construction and lookups](worker/src/json_value.rs) and reject an unchecked conversion.
 - [ ] Cover handlers registered with `Worker::new()`.
-- [ ] Support `Json` and `Binding`.
+- [x] Check [JSON parsing, writing and binding calls](docs/guide.md#prove-it-optional) and reject an unchecked host result.
 - [x] Prove the [handler's response status](examples/rules/src/handler.rt) is 200 or 404 and reject a planted 500.
 
 ## G-006: Build natively on Windows and Intel Macs
