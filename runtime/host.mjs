@@ -606,6 +606,22 @@ Object.assign(operations, {
     const [url, init] = outgoing(fields);
     return received(state, await fetch(url, { ...init, redirect: 'manual' }));
   },
+  // Transfer ownership to the transformed stream. Only the final reader is cancelled on exit.
+  57: async (state, [id, selector, action, value]) => {
+    const input = held(state, id);
+    if (input.reader || input.passedOn) throw new Error('HTML rewriting needs an unread stream');
+    const mode = text(action), replacement = text(value);
+    if (mode !== 'remove' && mode !== 'text') throw new Error('unknown HTML rewrite action');
+    const rewriter = new HTMLRewriter().on(text(selector), {
+      element(element) {
+        if (mode === 'remove') element.remove();
+        else element.setInnerContent(replacement, { html: false });
+      },
+    });
+    const output = rewriter.transform(new Response(input.stream, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
+    input.passedOn = true;
+    return [OK, [opened(state, output.body)]];
+  },
   // Fail open only when requested by this fetch handler and accepted by the runtime.
   55: async (state) => {
     if (!state.request || state.storage || typeof state.context?.passThroughOnException !== 'function') {

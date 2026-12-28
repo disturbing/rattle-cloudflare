@@ -87,7 +87,7 @@ Add a runnable example and a workerd test for each feature.
 
 - [x] [`passThroughOnException`](docs/guide.md#origin-fallback) with opt-in and error propagation tested in workerd
 - [x] [Streamed R2 downloads](docs/guide.md#stream-an-r2-download)
-- [ ] HTMLRewriter
+- [x] [HTMLRewriter](docs/guide.md#rewrite-html-as-it-streams) for element removal and escaped text
 - [ ] Workflow rollbacks
 - [ ] `connect`
 - [ ] Streaming tail handlers

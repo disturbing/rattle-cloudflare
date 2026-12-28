@@ -54,6 +54,10 @@ fn route(request: Request, body: Stream) -> Result<Response, Error> {
             }
             Response::text(200, &format!("{bytes} {}", parts > 1))
         }
+        "/html" => {
+            let page = body.remove_html(".draft")?.replace_html_text("h1", "Rattle <Workers> & friends")?;
+            Response::stream(200, "text/html; charset=utf-8", page)
+        }
         "/echo" => Response::stream(200, "application/octet-stream", body),
         "/written" => Response::written(200, "text/plain", write_lines, "line".as_bytes().to_vec()),
         "/broken" => Response::written(200, "text/plain", break_off, Vec::new()),

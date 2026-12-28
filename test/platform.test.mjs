@@ -88,6 +88,15 @@ const say = async (path, options) => {
 };
 const post = (body) => ({ method: 'POST', body });
 
+test('rewrites streamed HTML and escapes replacement text', async () => {
+  const html = '<h1>Old <i>title</i></h1><section class="draft">hidden</section><p>café 🐍</p><h1>Again</h1>';
+  const reply = await ask('/html', post(html));
+  assert.equal(reply.status, 200);
+  assert.equal(reply.headers.get('content-type'), 'text/html; charset=utf-8');
+  const title = '<h1>Rattle &lt;Workers&gt; &amp; friends</h1>';
+  assert.equal(await reply.text(), title + '<p>café 🐍</p>' + title);
+});
+
 test('reads and writes JSON', async () => {
   const same = ['{"a":[1,-2.50e+3,true,false,null,{}],"b":{"c":"x"},"d":[]}', '"\\u0001\\"\\\\\\n/é😀"', '12345678901234567890', '0'];
   for (const json of same) assert.deepEqual(await say('/json', post(json)), [200, json]);
