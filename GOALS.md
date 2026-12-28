@@ -43,9 +43,8 @@ Wasm byte for byte with a fresh session. See [local development](CONTRIBUTING.md
 - [x] Record the live result, cleanup and limits. See the [coverage table](docs/guide.md#what-is-covered) for other bindings.
 
 ## G-004: Reduce CPU time for loops and JSON
-- status: open
+- status: done
 - group: Performance
-- stage: later
 - scope: bench, worker/src, runtime
 
 Compare the [benchmark suite](bench/README.md) before and after on the same
@@ -54,7 +53,7 @@ toolchain. Include JSON, primes, startup time and compressed module size.
 - [x] Inline [plain string scanning](bench/README.md#plain-json-strings) and measure it on the standard orders.
 - [x] Write [JSON control escapes](bench/README.md#json-control-escapes) without temporary strings.
 - [x] Reduce CPU time on the [prime sieve](bench/README.md#prime-sieve) with checked lookups.
-- [ ] Reduce CPU time on the standard JSON workload.
+- [x] Reduce CPU time on the standard JSON workload with the [opt-in compact heap](bench/README.md#compact-heap).
 
 ## G-005: Extend source proofs to more Workers
 - status: done

@@ -43,6 +43,43 @@ computer under load (54 to 62 on 18 cores), medians of five rounds:
 | Earlier backend | 0.16 | 0.23 | 0.45 | 7.53 | 2.29 | 75 KiB |
 | Present backend | 0.14 | 0.20 | 0.37 | 3.73 | 2.15 | 101 KiB |
 
+### Compact heap
+
+For small JSON requests, try `rattle-cloudflare build --compact-heap`.
+The single-thread allocator grows by small consecutive ranges. That leaves
+less memory to clear between events. The host still resets the entire
+instance. Keep the standard heap for the prime sieve and the incremental
+development loop. See the [build and proof limits](../CONTRIBUTING.md#try-a-smaller-heap).
+
+| Rattle | Standard JSON | Primes | Local startup | Gzipped bundle |
+|---|--:|--:|--:|--:|
+| Standard | 715 µs | 4,203 µs | 40 ms | 107,939 B |
+| Compact | 483 µs | 4,574 µs | 30 ms | 95,711 B |
+
+The compact build used **33% less CPU** for the standard orders, winning
+all 19 comparisons. The sieve used **9% more CPU** in the compact build
+and lost all 19. Both builds gave the same answers on all five workloads.
+
+These are medians from [GitHub Actions](https://github.com/disturbing/rattle-cloudflare/actions/runs/52201707579)
+on Linux x64, using Rattle `22a629a34`, Binaryen 134 and workerd 1.20261217.1.
+The runner reversed the order each round. Startup measures process CPU
+through the first correct `/hello` on 19 fresh processes per build, in
+10 ms increments. The [samples](results/compact.json) call the compact
+bundle `rattle`. Results depend on the machine. An Apple M5 Max under heavy
+load had a smaller median JSON change, from 438 to 414 µs in 11 rounds.
+These measurements describe local workerd only.
+
+Run **Compare Worker heaps** in GitHub Actions, or run this from a clean
+checkout after `npm ci`. The builds replace the generated benchmark bundles.
+
+```sh
+bash bench/build.sh rattle
+mkdir -p bench/standard
+cp -R bench/rattle/dist bench/standard/
+bash bench/build.sh --compact-heap rattle
+node bench/run.mjs --startup --rounds 19 --save comparison.json standard rattle
+```
+
 ### Plain JSON strings
 
 The parser now inlines the scan for the closing quote. It uses the zero

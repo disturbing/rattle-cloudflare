@@ -1,8 +1,6 @@
 name: Compare Worker heaps
 on:
   workflow_dispatch:
-  push:
-    branches: [goal-004-json-read]
 permissions:
   contents: read
 jobs:
