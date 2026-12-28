@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": {
+    "local": { "ttl_seconds": 86400 },
+    "hosted": { "ttl_seconds": 172800 }
+  },
+  "assumptions": {
+    "cloudflare.d1.atomic_batch": {
+      "statement": "D1 commits a valid pair and rejects both inserts if the second violates NOT NULL.",
+      "observer": ["contracts/cloudflare/d1.mjs", "contracts/cloudflare/worker.mjs", "contracts/cloudflare/observe.mjs", "contracts/cloudflare/hosted.mjs", "package-lock.json"]
+    },
+    "cloudflare.workflows.step_replay": {
+      "statement": "Restarting at payment receives a new event and reuses the completed reservation receipt.",
+      "observer": ["contracts/cloudflare/workflow.mjs", "contracts/cloudflare/worker.mjs", "contracts/cloudflare/observe.mjs", "contracts/cloudflare/hosted.mjs", "package-lock.json"]
+    }
+  },
+  "claims": {
+    "storage.both_notes": {
+      "statement": "The batch behind POST /both-notes either writes both notes or leaves neither.",
+      "source": "examples/storage/src/reply.rt",
+      "anchor": "ensures created {",
+      "requires": ["cloudflare.d1.atomic_batch"]
+    },
+    "orders.resume_payment": {
+      "statement": "Restarting an order at payment preserves the earlier reservation result.",
+      "source": "examples/platform/src/orders.rt",
+      "anchor": "ensures reserved {",
+      "requires": ["cloudflare.workflows.step_replay"]
+    }
+  }
+}

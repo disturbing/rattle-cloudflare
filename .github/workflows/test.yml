@@ -29,6 +29,9 @@ jobs:
         run: npm run build:pool && npm run test:pool
         env:
           WRANGLER_SEND_METRICS: "false"
+      - name: Observe D1 and Workflow assumptions locally
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '26'
+        run: npm run observe:local
       - run: npm run deploy:check
         env:
           WRANGLER_SEND_METRICS: "false"

@@ -153,3 +153,12 @@ and the rules example. G-005 extends these checks to event handlers.
 - [x] Verify the checker rejects a [missing-signature regression](test/check.test.mjs).
 - [x] Exercise [Workflow replay and rollback dispatch](test/pool/platform/workflows.test.mjs) and preserve [closed WebSocket data](test/pool/chat/chat.test.mjs) in the JavaScript host.
 - [x] Compare [development and optimized Wasm](test/pool/optimizer) and document [upstream verification work](docs/verified-wasm.md).
+
+## G-015: Show when a Cloudflare assumption loses support
+- status: done
+- group: Source proofs
+- scope: assumptions.json, contracts, docs/assumptions.md
+
+- [x] Link [operational claims](assumptions.json) to source contracts and named Cloudflare assumptions.
+- [x] Observe D1 batch rollback and Workflow replay in an isolated Worker.
+- [x] [Check separate local and hosted lifetimes](docs/assumptions.md) and flag missing or contradictory evidence.
