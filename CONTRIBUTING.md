@@ -26,6 +26,39 @@ curl http://localhost:8787/users/ada
 
 Expect `{"name":"ada","bio":"Writes Workers"}`. If Wrangler chose another port, use that port in both commands.
 
+### Intel Mac compiler
+
+Intel Macs with AVX2 and macOS 15 or later use an unofficial x86-64 build
+for compiling Workers. Apple silicon uses the ARM compiler even when Node
+runs under Rosetta. On an older Intel Mac the CLI keeps using Docker.
+
+The [compiler source](https://github.com/disturbing/Rattled/tree/6741933e6827ae8f92b1912a609e268f05cd5ba6)
+matches the [upstream native trial](https://github.com/disturbing/Rattled/actions/runs/52153549167).
+The preview packages that run's **cross-built seed**, with a companion library
+built separately for x86-64. Upstream also tested two matching self-hosted
+stages. This archive contains the seed, which is a different binary.
+It is limited to Worker builds. Rattle proof checks still use the supported
+Linux or Apple silicon release.
+
+To audit the archive, compare its SHA-256 with [toolchain.json](toolchain.json).
+After extraction, check both executables against the hashes in `BUILD-INFO`,
+inspect their architectures with `lipo -archs` and check the library with
+`codesign --verify --strict bin/libantt_facade.dylib`. As in upstream's Intel
+build, the compiler executable is unsigned and the library is ad hoc signed.
+
+The build used these inputs.
+
+- The seed and `antt.shims` came from upstream artifact 17995505347, ZIP SHA-256
+  `d5dbbb2524d1d3f4f066e0ec0ecaced9699882890dd6e52471ac1e258fbdaec9`.
+  The artifact is short-lived. For a fresh seed, use the source revision above
+  and its `rattle/bootstrap/macos/build_rattle_intel.py cross` instructions.
+- The companion library used that revision's `build_facade_dylib`, the matching
+  shims, Rust nightly 2026-08-15, target `x86_64-apple-darwin` and macOS 15 as
+  the deployment target. The packaging script checked Mach-O architecture,
+  load paths and library signing and collected the third-party notices.
+- The archive carries the Wasm interfaces, sources for the standard library
+  and heap, license, notice and third-party notices. It omits proof files.
+
 ### Incremental builds
 
 `npm run dev` keeps one native compiler running until Wrangler exits. The build log
@@ -88,7 +121,7 @@ reproduction for bug fixes and update the guide if an API changes.
 Workers deployed to Cloudflare always run on a new enough workerd. The minimum matters for local and self-hosted ones.
 
 The compiler runs directly on Macs with Apple silicon, on x86-64 Linux with AVX2 and on ARM64 Linux. Windows x64 with AVX2 uses the Windows compiler and the system `tar.exe` to extract the verified ZIP. The Windows build is a separate upstream prerelease. The checker runs on the pinned Linux and Apple silicon proof toolchain.
-Other platforms use Docker.
+Intel Macs with AVX2 on macOS 15+ use the [Intel compiler preview](#intel-mac-compiler). Other platforms use Docker.
 `RATTLE_CLOUDFLARE_DOCKER=1` uses Docker anywhere.
 
 To use another compiler than the pinned one, name its folder in `RATTLE_CLOUDFLARE_COMPILER`: an unpacked release, or any folder with

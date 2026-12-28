@@ -17,6 +17,11 @@
     "arm64-linux": {
       "url": "https://github.com/disturbing/rattle/releases/download/toolchain-22a629a34/rattle-22a629a34-arm64-linux.tar.xz",
       "sha256": "cbb509f87364ee63794bd686759ce0b18ccfa8fdcf632f0b7af5c77119dae03d"
+    },
+    "x86_64-macos": {
+      "release": "6741933e6",
+      "url": "https://github.com/disturbing/rattle-cloudflare/releases/download/toolchain-6741933e6/rattle-6741933e6-x86_64-macos.tar.xz",
+      "sha256": "dbd8145d89d9baeb0d35349b40a30728a7f5069b44ae99601e7911f2038dda32"
     }
   },
   "image": "ubuntu:24.04"

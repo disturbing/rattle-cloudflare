@@ -2,14 +2,31 @@
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, release } from 'node:os';
 import { join } from 'node:path';
 
 export const pins = JSON.parse(readFileSync(new URL('../toolchain.json', import.meta.url), 'utf8'));
 
 // The systems that the compiler runs on. Elsewhere, the one for x86-64 Linux runs in Docker.
 const systems = { 'win32-x64': 'x86_64-windows', 'linux-x64': 'x86_64-linux', 'linux-arm64': 'arm64-linux', 'darwin-arm64': 'arm64-macos' };
-const system = process.env.RATTLE_CLOUDFLARE_DOCKER ? undefined : systems[`${process.platform}-${process.arch}`];
+// On Apple silicon a translated Node process can report x64. Ask the kernel
+// about the hardware before selecting the Intel compiler.
+function sysctl(key) {
+  return spawnSync('/usr/sbin/sysctl', ['-n', key], { encoding: 'utf8' }).stdout?.trim() === '1';
+}
+
+export function hostSystem(platform, arch, kernel, flag) {
+  if (platform === 'darwin' && arch === 'x64') {
+    if (flag('hw.optional.arm64')) return 'arm64-macos';
+    // Darwin 24 shipped with macOS 15. Older and non-AVX2 Macs keep the Docker path.
+    if (Number.parseInt(kernel, 10) >= 24 && flag('hw.optional.avx2_0')) return 'x86_64-macos';
+    return undefined;
+  }
+  return systems[`${platform}-${arch}`];
+}
+
+const system = process.env.RATTLE_CLOUDFLARE_DOCKER ? undefined
+  : hostSystem(process.platform, process.arch, release(), sysctl);
 export const native = system !== undefined;
 
 export const cache = process.env.RATTLE_CLOUDFLARE_CACHE ?? join(homedir(), '.cache', 'rattle-cloudflare');

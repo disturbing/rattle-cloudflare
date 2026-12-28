@@ -51,3 +51,34 @@ jobs:
       - run: npm run deploy:check
         env:
           WRANGLER_SEND_METRICS: "false"
+
+  intel:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+      - run: npm ci
+      - name: Require native Intel hardware and compiler
+        run: |
+          test "$(uname -m)" = x86_64
+          test "$(sysctl -in sysctl.proc_translated)" != 1
+          test "$(sysctl -n hw.optional.avx2_0)" = 1
+          node --input-type=module <<'JS'
+          import { executable, native, toolchain } from './bin/toolchain.mjs';
+          import { execFileSync } from 'node:child_process';
+          import assert from 'node:assert/strict';
+          assert.equal(process.arch, 'x64');
+          assert.equal(native, true);
+          const compiler = executable(await toolchain());
+          assert.equal(execFileSync('lipo', ['-archs', compiler], { encoding: 'utf8' }).trim(), 'x86_64');
+          JS
+      - run: npm run build:examples
+      - run: npm run build:fixtures
+      - run: node --test test/toolchain.test.mjs test/worker.test.mjs test/chat.test.mjs test/events.test.mjs test/storage.test.mjs test/platform.test.mjs test/rpc.test.mjs test/checked.test.mjs test/bench.test.mjs
+      - run: npm run deploy:check
+        env:
+          WRANGLER_SEND_METRICS: "false"
