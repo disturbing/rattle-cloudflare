@@ -34,7 +34,8 @@ imitation of the service. **Untested** should work by its documentation, but nob
 | Workers for Platforms | `Dispatch` | stand-in |
 | Inbound TCP | [`Worker::connect`](#accept-a-connection) | workerd service binding |
 | TCP, WebSockets to and from other servers | `Tcp`, `WebSocket` | workerd, live |
-| Analytics Engine, version metadata | `Binding` | workerd |
+| Analytics Engine | `Binding` | workerd |
+| [Version metadata](#verify-version-metadata-on-cloudflare) | `Binding::new("VERSION").get("id")` | workerd, live |
 | Containers | [Echo example](../examples/containers) via `DurableObjects::fetch` | local Wrangler with Docker |
 | Hyperdrive | [PostgreSQL example](../examples/postgres) via `pg` and `Binding` | workerd with local PostgreSQL 16 |
 | Raw Hyperdrive connection | `Tcp::hyperdrive` | untested |
@@ -50,6 +51,45 @@ let matches = Binding::new("INDEX").call("query", vec![vector, options]).json()?
 It can't pass a function, so an API that takes a callback needs support of its own, as Workflows have.
 
 ## Handlers
+
+### Verify version metadata on Cloudflare
+
+On 2026-12-28, a temporary Worker running the [isolated version handler](../examples/platform/version/main.rs)
+returned HTTP 200 for `GET /version`. The JSON string matched the version UUID
+that Wrangler reported for the active deployment. The handler uses the same
+`Binding::new("VERSION").get("id").json()` call as the platform example.
+Rattle also checked the handler's source. Only the ID field was tested live.
+
+To reproduce the check with your account, use a new, unused Worker name.
+Build from the repository root and put a temporary Wrangler configuration
+in `examples/platform/version/build/wrangler.json`.
+
+```sh
+node bin/rattle-cloudflare.mjs build examples/platform/version/main.rs --out examples/platform/version/build
+```
+
+```json
+{
+  "name": "replace-with-a-unique-test-name",
+  "main": "shim.mjs",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "preview_urls": false,
+  "version_metadata": { "binding": "VERSION" }
+}
+```
+
+Deploy only that configuration with `npx wrangler deploy --config examples/platform/version/build/wrangler.json`.
+Check `npx wrangler deployments status --name YOUR_TEST_NAME`, then request
+`/version` on the printed workers.dev URL. Compare the JSON string with the
+active version ID. A new route can briefly return HTTP 404 with [error 1042](https://developers.cloudflare.com/workers/observability/errors/)
+before it reaches the Worker. That happened on the first attempt.
+
+After each attempt, including a failure, run `npx wrangler delete YOUR_TEST_NAME`
+and verify that `npx wrangler deployments list --name YOUR_TEST_NAME` reports
+the Worker missing. Both temporary Workers used for this check were removed.
+No custom routes or application data were needed. Deployment and requests
+use the account's quota. See [Cloudflare's version metadata binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/version-metadata/).
 
 ### Request metadata and redirects
 
