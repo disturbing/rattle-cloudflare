@@ -122,6 +122,21 @@ fn handle(_: Request) -> Response { Response::text(200, "x").then(job, Vec::new(
   isRefused(check(folder(t, { 'src/main.rs': events })), 'worker::events::impl-Worker::run');
 });
 
+test('proves the response status rule and refuses a planted 500', proves, (t) => {
+  const made = folder(t, {});
+  cpSync(join(repository, 'examples/rules'), made, { recursive: true, filter: (path) => !path.endsWith('build') });
+  const { status, stdout, stderr } = check(made);
+  assert.equal(status, 0, stderr);
+  assert.ok(stdout.includes('`handle` ensures status_code { result.status ≡ 200 ⊎ result.status ≡ 404 }'), stdout);
+
+  const file = join(made, 'src/handler.rt');
+  const handler = readFileSync(file, 'utf8');
+  const broken = handler.replace('Response::text(200,', 'Response::text(500,');
+  assert.notEqual(broken, handler);
+  writeFileSync(file, broken);
+  isRefused(check(made), 'src/handler.rt:', "the rule `status_code` isn't proved", 'Response::text(500,');
+});
+
 test('proves rules, and refuses a false one', proves, (t) => {
   const { status, stdout, stderr } = check(repository, ['examples/rules/src/main.rs']);
   assert.equal(status, 0, stderr);

@@ -1,0 +1,19 @@
+#![dialect(Rust)]
+//! Status codes that a handler can rely on in its own rules.
+
+use crate::{Response, Source};
+
+impl Response {
+    pub fn new(status: u16, content_type: &str, body: Vec<u8>) -> Response
+        ensures status_code { result.status ≡ status }
+    {
+        let headers = vec![(String::from("content-type"), String::from(content_type))];
+        Response { status, headers, body, after: Vec::new(), source: Source::Bytes }
+    }
+
+    pub fn text(status: u16, body: &str) -> Response
+        ensures status_code { result.status ≡ status }
+    {
+        Response::new(status, "text/plain; charset=utf-8", body.as_bytes().to_vec())
+    }
+}

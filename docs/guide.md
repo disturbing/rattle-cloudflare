@@ -152,6 +152,20 @@ pub fn page_size(asked: u32) -> u32
 }
 ```
 
+**Check the response too.** The [example handler](../examples/rules/src/handler.rt)
+places this rule on the value it returns. Here `⊎` means “or”.
+
+```rust
+ensures status_code { result.status ≡ 200 ⊎ result.status ≡ 404 }
+```
+
+Run `npm run check:examples` from the repository root. The proof uses the
+[contracts for `Response::new` and `Response::text`](../worker/src/response.rt)
+to show that each constructor keeps the status it receives. Change the
+handler's `Response::text(200, …)` to `Response::text(500, …)` and the check
+rejects that return. The rule limits the possible statuses. It leaves open
+which paths get each one and what the client receives after the host runs.
+
 - **It covers the source,** not the Wasm file, `wasm-opt` or the host. It reads the library as x86-64 programs use it. WebAssembly has its own
   version of one part, `mul_add` for floats, which `sin`, `exp` and others use, and no proof covers that. It doesn't cover running out of stack, memory or time either.
 - **Each pass lists what it assumes,** such as the simple stand-in that it uses for `serve`.

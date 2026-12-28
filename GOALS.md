@@ -65,7 +65,7 @@ toolchain. Include JSON, primes, startup time and compressed module size.
 
 - [ ] Cover handlers registered with `Worker::new()`.
 - [ ] Support `Json` and `Binding`.
-- [ ] Express a rule about the returned response and reject a planted violation.
+- [x] Prove the [handler's response status](examples/rules/src/handler.rt) is 200 or 404 and reject a planted 500.
 
 ## G-006: Build natively on Windows and Intel Macs
 - status: open
