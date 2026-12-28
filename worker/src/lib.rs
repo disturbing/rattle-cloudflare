@@ -120,12 +120,22 @@ impl Response {
     }
 }
 
-/// A variable or a secret, by name. One that is JSON is given as its text.
-pub fn variable(name: &str) -> Result<Option<String>, Error> {
-    match wire::call(6, &[name.as_bytes()])? {
+fn optional_text(operation: u8, name: &str) -> Result<Option<String>, Error> {
+    match wire::call(operation, &[name.as_bytes()])? {
         Some(fields) => Ok(Some(text(fields.into_iter().next()))),
         None => Ok(None),
     }
+}
+
+/// A variable or a secret, by name. One that is JSON is given as its text.
+pub fn variable(name: &str) -> Result<Option<String>, Error> {
+    optional_text(6, name)
+}
+
+/// A string field of the current incoming request's `cf` object, such as "country" or "city".
+/// Absent outside a request, when the field is unavailable, or when its value is not a string.
+pub fn request_cf(name: &str) -> Result<Option<String>, Error> {
+    optional_text(53, name)
 }
 
 /// A KV namespace, by the name of its binding.
@@ -195,11 +205,20 @@ impl Service {
     }
 }
 
-/// Sends a request, and waits for the whole response.
+/// Sends a request, following redirects, and waits for the whole response.
 pub fn fetch(request: &Request) -> Result<Response, Error> {
+    fetch_with(5, request)
+}
+
+/// Sends a request without following redirects. Inspect the returned status and Location header.
+pub fn fetch_manual(request: &Request) -> Result<Response, Error> {
+    fetch_with(52, request)
+}
+
+fn fetch_with(operation: u8, request: &Request) -> Result<Response, Error> {
     let mut fields = Vec::new();
     push_request(&mut fields, request);
-    response(wire::call(5, &fields[..])?)
+    response(wire::call(operation, &fields[..])?)
 }
 
 /// Sends all the requests at the same time, and waits for every response. They are in the requests' order.
