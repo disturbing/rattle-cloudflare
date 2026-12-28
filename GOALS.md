@@ -107,7 +107,7 @@ Add a runnable example and a workerd test for each feature.
 
 - [x] [Worker Loaders](docs/guide.md#load-a-child-worker) with an isolated module and binary response
 - [ ] Containers
-- [ ] A Postgres or MySQL client for Hyperdrive
+- [x] [PostgreSQL through Hyperdrive](examples/postgres) with parameterized queries
 
 Threads and raw system sockets remain outside the Workers runtime.
 

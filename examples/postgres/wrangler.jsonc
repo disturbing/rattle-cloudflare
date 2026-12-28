@@ -1,0 +1,8 @@
+{
+  "name": "rattle-postgres",
+  "main": "index.mjs",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  // Replace this placeholder before deploying. Use the environment override for local development.
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }]
+}

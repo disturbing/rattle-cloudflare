@@ -35,7 +35,8 @@ imitation of the service. **Untested** should work by its documentation, but nob
 | Inbound TCP | [`Worker::connect`](#accept-a-connection) | workerd service binding |
 | TCP, WebSockets to and from other servers | `Tcp`, `WebSocket` | workerd, live |
 | Analytics Engine, version metadata | `Binding` | workerd |
-| Hyperdrive | `Tcp::hyperdrive`: a connection only, as there is no Postgres or MySQL client yet | untested |
+| Hyperdrive | [PostgreSQL example](../examples/postgres) via `pg` and `Binding` | workerd with local PostgreSQL 16 |
+| Raw Hyperdrive connection | `Tcp::hyperdrive` | untested |
 | mTLS certificates, VPC services | `Service`, as they have only `fetch` | untested |
 | AI Search, Stream, Browser, email sending, Pipelines, K2, Secrets Store, Flagship, and others | `Binding`, by the names in Cloudflare's documentation | untested |
 
