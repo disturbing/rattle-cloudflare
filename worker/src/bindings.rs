@@ -54,6 +54,8 @@ pub struct Call {
 /// What a method gives, of a binding or of this Worker.
 pub enum Answer {
     Json(Json),
+    /// An RPC reply to JavaScript. Each `{"$bytes": n}` in the JSON refers to blob n, starting at zero.
+    JsonWithBytes(Json, Vec<Vec<u8>>),
     Bytes(Vec<u8>),
     Stream(Stream),
     Response(Response),

@@ -93,6 +93,14 @@ fn arguments(mut event: Fields) -> Result<Arguments, Error> {
 fn finish(answer: Answer) -> Result<(), Error> {
     match answer {
         Answer::Json(value) => wire::call(48, &["json".as_bytes(), value.write().as_bytes()])?,
+        Answer::JsonWithBytes(value, blobs) => {
+            let json = value.write();
+            let mut fields: Vec<&[u8]> = vec!["json-bytes".as_bytes(), json.as_bytes()];
+            for blob in blobs.iter() {
+                fields.push(&blob[..]);
+            }
+            wire::call(48, &fields[..])?
+        }
         Answer::Bytes(bytes) => wire::call(48, &["bytes".as_bytes(), &bytes[..]])?,
         Answer::Stream(stream) => wire::call(48, &["stream".as_bytes(), stream.id.as_bytes()])?,
         Answer::Response(response) => return respond(response),

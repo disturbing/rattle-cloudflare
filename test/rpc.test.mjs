@@ -20,6 +20,14 @@ const caller = `
       return [given instanceof Uint8Array, [...given]];
     },
     echo: ({ MATHS }) => MATHS.echo({ file: new Uint8Array(3).buffer, 'né': [true, null, 1.5] }, new Date(5), undefined, new Map([['a', 1]])),
+    bundle: async ({ MATHS }) => {
+      const view = new Uint8Array([99, 0, 255, 42, 99]).subarray(1, 4);
+      const [item, empty] = await MATHS.bundle({ name: 'café', files: [view, new Uint8Array([8, 9]).buffer] }, new Uint8Array());
+      return [item.name, ...[...item.files, empty].map(bytes => [bytes instanceof Uint8Array, [...bytes]])];
+    },
+    literal: ({ MATHS }) => MATHS.bundle({ $bytes: 0, label: 'plain' }, { $date: 5 }, { $stream: 0 }),
+    missingBlob: ({ MATHS }) => MATHS.bundle({ $bytes: 1 }, new Uint8Array([1])),
+    invalidBlob: ({ MATHS }) => MATHS.bundle({ $bytes: '0' }, new Uint8Array([1])),
     bare: ({ MATHS }) => MATHS.echo(),
     callback: ({ MATHS }) => MATHS.echo(() => 1),
     shout: ({ MATHS }) => MATHS.shout(new Response('héllo').body),
@@ -112,6 +120,7 @@ async function serve(root, modules) {
   const compatibilityDate = '2026-12-17';
   const admin = (role) => ({ name: 'rattle', entrypoint: 'Admin', props: { role } });
   const both = new Miniflare(convertV4MiniflareOptions({
+    cf: {},
     workers: [
       {
         name: 'caller',
@@ -161,6 +170,17 @@ test('JavaScript calls methods with numbers, bytes and nested values', async () 
     gives: { values: [{ file: { $bytes: 0 }, 'né': [true, null, 1.5] }, { $date: 5 }, null, { a: 1 }], file: 3 },
   });
   assert.deepEqual(await js('bare'), { gives: { values: [], file: null } });
+});
+
+test('RPC results keep nested bytes and empty buffers as Uint8Arrays', async () => {
+  assert.deepEqual(await js('bundle'), { gives: ['café', [true, [0, 255, 42]], [true, [8, 9]], [true, []]] });
+  assert.deepEqual(await js('literal'), { gives: [{ $bytes: 0, label: 'plain' }, { $date: 5 }, { $stream: 0 }] });
+});
+
+test('RPC results reject missing blobs and nonnumeric byte indexes', async () => {
+  for (const name of ['missingBlob', 'invalidBlob']) {
+    assert.deepEqual(await js(name), { throws: 'invalid $bytes index in RPC result' });
+  }
 });
 
 test('streams and responses go through', async () => {
