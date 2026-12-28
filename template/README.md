@@ -5,7 +5,7 @@ using the build command in [`wrangler.jsonc`](wrangler.jsonc).
 
 ## Run locally
 
-Use Node.js 22.19 or later. On Linux, install `xz`. On Windows or Intel Macs, start Docker.
+Use Node.js 22.19 or later. On Linux, install `xz`. On Windows x64, use an AVX2-capable processor. Windows ARM64 and Intel Macs need Docker.
 
 ```sh
 npm install

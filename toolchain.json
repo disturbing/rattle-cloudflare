@@ -1,6 +1,11 @@
 {
   "release": "22a629a34",
   "archives": {
+    "x86_64-windows": {
+      "release": "a0d1f44ef",
+      "url": "https://github.com/disturbing/rattle/releases/download/toolchain-a0d1f44ef/rattle-a0d1f44ef-x86_64-windows.zip",
+      "sha256": "4da59d0d670b2466e0c04184da7f4f6b6296274445a629f97875764a3c6a161f"
+    },
     "arm64-macos": {
       "url": "https://github.com/disturbing/rattle/releases/download/toolchain-22a629a34/rattle-22a629a34-arm64-macos.tar.xz",
       "sha256": "9c4ffe5761a3ad15b387a8a18984b5156dd6e610579ac6b231c4f4753425c753"
