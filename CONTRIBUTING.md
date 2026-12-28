@@ -88,7 +88,7 @@ bytes. It has no performance threshold.
 npm run build:kv-json              # or build:chat, build:rpc, etc.
 npm run build:fixtures             # isolated bundles for panic and reuse tests
 node --test test/worker.test.mjs   # one suite after building its fixture
-npm test                           # rebuild all seven examples and run the tests
+npm test                           # rebuild all eight examples and run the tests
 npm run deploy:check               # bundle every example without uploading
 ```
 
@@ -97,12 +97,13 @@ Wait for readiness signals and repeat new tests in parallel before review.
 Keep generated builds, real account IDs and credentials out of commits.
 
 For proof changes, follow the [proof setup](docs/guide.md#prove-it-optional)
-and run `npm run check:examples`. It proves the seven standard example entry
+and run `npm run check:examples`. It proves the eight standard example entry
 points, the two optional services, the isolated version handler, the project
 template and the Rattle benchmark. KV and RPC use `src/checked.rs`
 for normal builds. Only `npm run build:fixtures` compiles their intentionally
 panicking `src/main.rs` wrappers into `test/build`. The refusal tests verify
-that neither wrapper can pass a proof.
+that neither wrapper can pass a proof. The signing fixture in `test/signing`
+exercises the crypto functions separately.
 
 The separate proof job runs only if
 `RATTLE_CHECK_RELEASE` is configured in GitHub. Say which checks you ran,

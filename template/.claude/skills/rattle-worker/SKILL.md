@@ -109,6 +109,7 @@ Name the binding in `wrangler.jsonc`, and use that name in the code. `wrangler.j
 | Durable Objects | `DurableObjects::new("ROOMS")`: `.fetch(name, &request)`, `.call(name, method, vec![..]).json()?`; inside, `ObjectContext` |
 | Methods of another Worker | `Binding::new("MATHS").call("add", vec![..]).json()?` |
 | Variables and secrets | `variable("NAME")?` |
+| Web Crypto | `worker::crypto::{sha256, hmac_sha256, verify_hmac_sha256, sign_rs256, base64url}`. Pass a fixed secret binding name for HMAC and RSA. See `examples/signing`. |
 | Workflows | `Workflows` starts them, `Steps` does the steps |
 | Workers AI | `Ai::new("AI").run(model, input, None)?` |
 | Other Workers, HTTP, TCP | `Service`, `fetch`, `Tcp` |

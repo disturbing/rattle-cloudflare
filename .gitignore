@@ -1,6 +1,9 @@
 node_modules/
 build/
 .wrangler/
+.dev.vars*
+.env*
+examples/signing/*.pem
 bench/*/dist/
 bench/rust/target/
 bench/.cache/
