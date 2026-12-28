@@ -133,13 +133,32 @@ fn handle(request: Request) -> Response {
   isRefused(check(made), 'src/main.rs:8: this `unwrap` can fail');
 });
 
-test('gives no verdict to a program that needs a part of `worker` with no proof', proves, (t) => {
-  const json = `use worker::{Error, Json, Request, Response, serve};
+test('proves JSON parsing, integer conversion and a binding call, and rejects an unchecked reply', proves, (t) => {
+  const main = `use worker::{Binding, Error, Json, JsonRef, Request, Response, serve};
 fn main() { serve(handle); }
 fn job(_: Vec<u8>) -> Result<(), Error> { Json::parse("1")?; Ok(()) }
-fn handle(_: Request) -> Response { Response::text(200, "x").then(job, Vec::new()) }
+fn handle(request: Request) -> Response {
+    let body = String::from_utf8_lossy(&request.body[..]);
+    if let Ok(input) = JsonRef::parse(&body) {
+        if let Some(count) = input.as_i64() {
+            let reply = Binding::new("SERVICE").call("count", vec![Json::int(count)]).json();
+            return Response::json(200, &reply.unwrap_or(Json::Null).write()).then(job, Vec::new());
+        }
+    }
+    Response::text(400, "invalid count")
+}
 `;
-  isRefused(check(folder(t, { 'src/main.rs': json })), 'uses something that has no proof yet', 'worker::json::impl-Json::parse');
+  const made = folder(t, { 'src/main.rs': main });
+  const { status, stdout, stderr } = check(made);
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /^PROVED: src\/main\.rs/);
+  assert.ok(stdout.includes('Axioms: none'));
+  assert.doesNotMatch(stdout, /compiler \(undefined\)/);
+  writeFileSync(join(made, 'src/main.rs'), main.replace('unwrap_or(Json::Null)', 'unwrap()'));
+  isRefused(check(made), 'src/main.rs:9: this `unwrap` can fail');
+});
+
+test('gives no verdict to a program that needs a part of `worker` with no proof', proves, (t) => {
   const events = 'use worker::{Request, Response, Worker};\nfn main() { Worker::new().fetch(handle).run(); }\nfn handle(_: Request) -> Response { Response::text(200, "x") }\n';
   isRefused(check(folder(t, { 'src/main.rs': events })), 'worker::events::impl-Worker::run');
 });

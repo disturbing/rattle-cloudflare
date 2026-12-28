@@ -215,7 +215,11 @@ which paths get each one and what the client receives after the host runs.
   `Json::text`, `Json::int` and `Json::object`, then inspect them with `get`, `at`, `as_text` and `as_bool`.
   Handle `None` for missing keys, out-of-range indices and unexpected types. For example, `value.as_text().unwrap_or("missing")`
   supplies a fallback when the value is a number.
-- **Still outside the proof** are `Json::parse`, `Json::write`, `Json::as_i64`, `JsonRef`, `Worker::new()` and `Binding`.
+- **Parsing and binding calls** can also be checked. Both `Json::parse` and `JsonRef::parse` handle arbitrary input.
+  Handle conversion failures from `as_i64()` and errors from `Binding` calls. For example,
+  `reply.unwrap_or(Json::Null).write()` can serialize a fallback if the host fails.
+  The proof checks source safety for every host reply. It leaves JSON conformance and service behavior to tests.
+- **Event dispatch** through `Worker::new()` still has no proof.
 - **The first check takes about a minute,** and one after an edit 7 to 14 seconds.
 
 ## Good to know

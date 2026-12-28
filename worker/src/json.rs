@@ -78,6 +78,7 @@ impl<'a> JsonRef<'a> {
     }
 
     /// A member of an object. `None` if this is no object, or has no such member.
+    #[inline(always)]
     pub fn get(&self, name: &str) -> Option<&JsonRef<'a>> {
         if let JsonRef::Object(members) = self {
             for (key, value) in members.iter() {
@@ -118,6 +119,7 @@ impl<'a> JsonRef<'a> {
     }
 }
 
+#[inline(always)]
 fn text_of<'a>(text: &'a Cow<'_, str>) -> &'a str {
     match text {
         Cow::Borrowed(text) => text,
@@ -126,9 +128,10 @@ fn text_of<'a>(text: &'a Cow<'_, str>) -> &'a str {
 }
 
 /// As `parse::<i64>()`, which takes several times as long for the short numbers that are usual.
+#[inline(always)]
 fn whole(number: &str) -> Option<i64> {
     let bytes = number.as_bytes();
-    // So many digits always fit.
+    // A short number fits even after appending the last digit. Longer input includes i64::MIN.
     if bytes.len() > 18 {
         return number.parse::<i64>().ok();
     }
@@ -137,16 +140,20 @@ fn whole(number: &str) -> Option<i64> {
     if at == bytes.len() {
         return None;
     }
-    let mut value = 0;
+    let mut value = 0i64;
     while at < bytes.len() {
         let next = byte(bytes, at);
         if next < b'0' || next > b'9' {
             return number.parse::<i64>().ok();
         }
+        // At most 17 digits precede the current one. Make that bound explicit for the proof.
+        if value < 0 || value > 99_999_999_999_999_999 {
+            return number.parse::<i64>().ok();
+        }
         value = value * 10 + (next - b'0') as i64;
         at += 1;
     }
-    Some(if is_negative { -value } else { value })
+    if is_negative { value.checked_neg() } else { Some(value) }
 }
 
 /// What the parser makes.
@@ -257,10 +264,10 @@ fn byte(bytes: &[u8], at: usize) -> u8 {
 }
 
 /// The first place from `at` on with a byte that a string can't have as it is, or the end. Such a byte is ASCII, so what is
-/// before it is whole characters. At the end, byte() returns 0, which stops the scan like a literal control character.
+/// before it is whole characters.
 #[inline(always)]
 fn plain_until(bytes: &[u8], mut at: usize) -> usize {
-    loop {
+    while at < bytes.len() {
         let byte = byte(bytes, at);
         // The first is for a control character or a quote: 34 ^ 2 is 32, and the bytes below 32 stay below it.
         if byte ^ 2 <= 32 || byte == b'\\' {
@@ -268,6 +275,7 @@ fn plain_until(bytes: &[u8], mut at: usize) -> usize {
         }
         at += 1;
     }
+    at
 }
 
 fn quote(text: &str, out: &mut String) {
@@ -276,7 +284,10 @@ fn quote(text: &str, out: &mut String) {
     let mut start = 0;
     let mut at = plain_until(bytes, 0);
     while at < bytes.len() {
-        out.push_str(&text[start..at]);
+        // The scan stops on ASCII and resumes just after it, so both endpoints are UTF-8 boundaries.
+        if let Some(plain) = text.get(start..at) {
+            out.push_str(plain);
+        }
         match bytes[at] {
             b'"' => out.push_str("\\\""),
             b'\\' => out.push_str("\\\\"),
@@ -291,7 +302,11 @@ fn quote(text: &str, out: &mut String) {
         start = at + 1;
         at = plain_until(bytes, start);
     }
-    out.push_str(if start == 0 { text } else { &text[start..] });
+    if start == 0 {
+        out.push_str(text);
+    } else if let Some(tail) = text.get(start..) {
+        out.push_str(tail);
+    }
     out.push('"');
 }
 
@@ -324,8 +339,15 @@ impl<'a> Parser<'a> {
         byte(self.bytes, at)
     }
 
+    // A valid token consumes at most the remaining bytes. At EOF, even an incomplete escape
+    // must keep the cursor past the input so byte() keeps reporting the sentinel.
+    #[inline(always)]
+    fn advance(&mut self, count: usize) {
+        self.at = self.at.saturating_add(count);
+    }
+
     /// Goes to the next byte that isn't white space, and gives it.
-    #[inline]
+    #[inline(always)]
     fn next(&mut self) -> u8 {
         let next = self.byte(self.at);
         if next > b' ' { next } else { self.space() }
@@ -334,7 +356,7 @@ impl<'a> Parser<'a> {
     fn space(&mut self) -> u8 {
         let bytes = self.bytes;
         let mut at = self.at;
-        while matches!(byte(bytes, at), b' ' | b'\n' | b'\r' | b'\t') {
+        while at < bytes.len() && matches!(byte(bytes, at), b' ' | b'\n' | b'\r' | b'\t') {
             at += 1;
         }
         self.at = at;
@@ -342,8 +364,9 @@ impl<'a> Parser<'a> {
     }
 
     fn expect<T>(&mut self, word: &str, value: T) -> T {
-        if self.bytes[self.at..].starts_with(word.as_bytes()) {
-            self.at += word.len();
+        let end = self.at.saturating_add(word.len());
+        if self.bytes.get(self.at..end) == Some(word.as_bytes()) {
+            self.at = end;
         } else {
             self.wrong();
         }
@@ -378,15 +401,15 @@ impl<'a> Parser<'a> {
     }
 
     fn list<T: Tree<'a>>(&mut self, depth: usize) -> Vec<T> {
-        self.at += 1;
+        self.advance(1);
         let mut next = self.next();
         if next == b']' {
-            self.at += 1;
+            self.advance(1);
             return Vec::new();
         }
         let mut items = Vec::with_capacity(4);
         loop {
-            items.push(self.child::<T>(next, depth + 1));
+            items.push(self.child::<T>(next, depth.saturating_add(1)));
             if self.ends(b']') {
                 return items;
             }
@@ -395,10 +418,10 @@ impl<'a> Parser<'a> {
     }
 
     fn object<T: Tree<'a>>(&mut self, depth: usize) -> Vec<(T::Text, T)> {
-        self.at += 1;
+        self.advance(1);
         let mut next = self.next();
         if next == b'}' {
-            self.at += 1;
+            self.advance(1);
             return Vec::new();
         }
         let mut members = Vec::with_capacity(4);
@@ -412,9 +435,9 @@ impl<'a> Parser<'a> {
                 self.wrong();
                 return members;
             }
-            self.at += 1;
+            self.advance(1);
             let first = self.next();
-            members.push((name, self.child::<T>(first, depth + 1)));
+            members.push((name, self.child::<T>(first, depth.saturating_add(1))));
             if self.ends(b'}') {
                 return members;
             }
@@ -433,15 +456,16 @@ impl<'a> Parser<'a> {
             self.wrong();
             return true;
         }
-        self.at += 1;
+        self.advance(1);
         next == end
     }
 
     /// Goes past digits, of which there has to be one, and gives the byte after them.
+    #[inline(always)]
     fn digits(&mut self) -> u8 {
         let bytes = self.bytes;
         let mut at = self.at;
-        while byte(bytes, at).is_ascii_digit() {
+        while at < bytes.len() && byte(bytes, at).is_ascii_digit() {
             at += 1;
         }
         if at == self.at {
@@ -452,34 +476,39 @@ impl<'a> Parser<'a> {
     }
 
     /// The source from there to here.
-    /// SAFETY: `start` is an earlier `at`, and after a mistake nothing calls this with an `at` past the end. Both are beside an
-    /// ASCII byte that was read, or at the end, so no character is split. Checking it takes a sixth of the time to parse.
-    #[inline]
-    fn since(&self, start: usize) -> &'a str {
-        unsafe { self.source.get_unchecked(start..self.at) }
+    #[inline(always)]
+    fn since(&mut self, start: usize) -> &'a str {
+        let end = self.at;
+        if start <= end && self.source.is_char_boundary(start) && self.source.is_char_boundary(end) {
+            // SAFETY: the endpoints above are ordered UTF-8 boundaries in this string.
+            unsafe { self.source.get_unchecked(start..end) }
+        } else {
+            self.wrong();
+            ""
+        }
     }
 
     fn number(&mut self, first: u8) -> &'a str {
         let start = self.at;
         let mut next = first;
         if next == b'-' {
-            self.at += 1;
+            self.advance(1);
             next = self.byte(self.at);
         }
         if next == b'0' {
-            self.at += 1;
+            self.advance(1);
             next = self.byte(self.at);
         } else {
             next = self.digits();
         }
         if next == b'.' {
-            self.at += 1;
+            self.advance(1);
             next = self.digits();
         }
         if next == b'e' || next == b'E' {
-            self.at += 1;
+            self.advance(1);
             if matches!(self.byte(self.at), b'+' | b'-') {
-                self.at += 1;
+                self.advance(1);
             }
             self.digits();
         }
@@ -487,7 +516,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Goes to the next byte of a string that isn't there as itself, and gives it.
-    #[inline]
+    #[inline(always)]
     fn plain(&mut self) -> u8 {
         self.at = plain_until(self.bytes, self.at);
         self.byte(self.at)
@@ -496,12 +525,12 @@ impl<'a> Parser<'a> {
     /// The string whose first quote is here.
     #[inline(always)]
     fn string<T: Tree<'a>>(&mut self) -> T::Text {
-        self.at += 1;
+        self.advance(1);
         let start = self.at;
         let next = self.plain();
         if next == b'"' {
             let text = self.since(start);
-            self.at += 1;
+            self.advance(1);
             return T::plain(text);
         }
         T::unescaped(self.unescaped(start, next))
@@ -509,16 +538,12 @@ impl<'a> Parser<'a> {
 
     /// The string from its first byte, with the cursor at its first escape or an invalid byte.
     fn unescaped(&mut self, start: usize, mut next: u8) -> String {
-        // No escape is shorter than what it stands for.
-        let mut end = self.at;
-        while self.byte(end) == b'\\' {
-            end = plain_until(self.bytes, end + 2);
-        }
-        let mut out = String::with_capacity(end - start);
+        // Reserve room for the prefix and a short suffix. Scanning for the closing quote here would read every escape twice.
+        let mut out = String::with_capacity(self.at.saturating_sub(start).saturating_add(16));
         out.push_str(self.since(start));
         while next == b'\\' {
-            let escape = self.byte(self.at + 1);
-            self.at += 2;
+            let escape = self.byte(self.at.saturating_add(1));
+            self.advance(2);
             let char = match escape {
                 b'"' => '"',
                 b'\\' => '\\',
@@ -543,7 +568,7 @@ impl<'a> Parser<'a> {
             out.push_str(self.since(start));
         }
         if next == b'"' {
-            self.at += 1;
+            self.advance(1);
         } else {
             self.wrong();
         }
@@ -553,9 +578,9 @@ impl<'a> Parser<'a> {
     /// The character of a \u escape, or of two. Half of a pair becomes U+FFFD, as a string here can't hold it.
     fn escaped(&mut self) -> char {
         let first = self.hex();
-        if first >= 0xD800 && first < 0xDC00 && self.byte(self.at) == b'\\' && self.byte(self.at + 1) == b'u' {
+        if first >= 0xD800 && first < 0xDC00 && self.byte(self.at) == b'\\' && self.byte(self.at.saturating_add(1)) == b'u' {
             let back = self.at;
-            self.at += 2;
+            self.advance(2);
             let second = self.hex();
             if second >= 0xDC00 && second < 0xE000 {
                 let code = 0x10000 + (first - 0xD800) * 1024 + (second - 0xDC00);
@@ -570,7 +595,7 @@ impl<'a> Parser<'a> {
 
     fn hex(&mut self) -> u32 {
         let mut code = 0;
-        let end = self.at + 4;
+        let end = self.at.saturating_add(4);
         while self.at < end {
             let digit = match self.byte(self.at) {
                 c if c >= b'0' && c <= b'9' => c - b'0',
@@ -581,8 +606,9 @@ impl<'a> Parser<'a> {
                     return 0;
                 }
             };
-            code = code * 16 + digit as u32;
-            self.at += 1;
+            // Each of the four digits contributes one nibble.
+            code = (code << 4) | digit as u32;
+            self.advance(1);
         }
         code
     }
