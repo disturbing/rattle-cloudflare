@@ -1,35 +1,11 @@
-//! Durable Objects: calling one, and being one.
+//! Durable Object handlers and storage.
 
-use crate::bindings::{Binding, Call};
-use crate::json::Json;
+use crate::bindings::Binding;
 use crate::d1::{self, Rows, Value};
 use crate::events::respond;
 use crate::rpc::{self, ObjectMethod};
 use crate::sockets::{self, Handlers, Socket};
-use crate::{Error, Fields, Request, Response, push_request, request, response, text, wire};
-
-/// A namespace of Durable Objects, by the name of its binding.
-pub struct DurableObjects {
-    binding: String,
-}
-
-impl DurableObjects {
-    pub fn new(binding: &str) -> DurableObjects {
-        DurableObjects { binding: String::from(binding) }
-    }
-
-    /// Sends a request to the object of this name. It is made if there is none.
-    pub fn fetch(&self, name: &str, request: &Request) -> Result<Response, Error> {
-        let mut fields = vec![self.binding.as_bytes(), name.as_bytes()];
-        push_request(&mut fields, request);
-        response(wire::call(13, &fields[..])?)
-    }
-
-    /// Calls a method of the object of this name.
-    pub fn call(&self, name: &str, method: &str, arguments: Vec<Json>) -> Call {
-        Binding::object(&self.binding, name).call(method, arguments)
-    }
-}
+use crate::{Error, Fields, Request, Response, request, text, wire};
 
 pub(crate) struct Class {
     pub name: String,
