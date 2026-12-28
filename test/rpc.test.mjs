@@ -25,6 +25,12 @@ const caller = `
       const [item, empty] = await MATHS.bundle({ name: 'café', files: [view, new Uint8Array([8, 9]).buffer] }, new Uint8Array());
       return [item.name, ...[...item.files, empty].map(bytes => [bytes instanceof Uint8Array, [...bytes]])];
     },
+    relay: async ({ MATHS }) => {
+      const part = new Uint8Array([77, 0, 255, 88]).subarray(1, 3);
+      const [item, empty] = await MATHS.relay({ label: 'α', data: [part, new Uint8Array([2, 3]).buffer, [4, 5]] }, new Uint8Array());
+      return [item.label, ...[...item.data, empty].map(value => [value instanceof Uint8Array, [...value]])];
+    },
+    relayPlain: ({ MATHS }) => MATHS.relay({ label: 'plain', numbers: [1, 2] }),
     literal: ({ MATHS }) => MATHS.bundle({ $bytes: 0, label: 'plain' }, { $date: 5 }, { $stream: 0 }),
     missingBlob: ({ MATHS }) => MATHS.bundle({ $bytes: 1 }, new Uint8Array([1])),
     invalidBlob: ({ MATHS }) => MATHS.bundle({ $bytes: '0' }, new Uint8Array([1])),
@@ -162,6 +168,11 @@ const ask = async (path, options) => {
   const reply = await rattle.fetch(`http://rattle.test${path}`, options);
   return [reply.status, await reply.text()];
 };
+
+test('a Rattle binding call preserves nested binary data across two RPC hops', async () => {
+  assert.deepEqual(await js('relay'), { gives: ['α', [true, [0, 255]], [true, [2, 3]], [false, [4, 5]], [true, []]] });
+  assert.deepEqual(await js('relayPlain'), { gives: [{ label: 'plain', numbers: [1, 2] }] });
+});
 
 test('JavaScript calls methods with numbers, bytes and nested values', async () => {
   assert.deepEqual(await js('add'), { gives: 5 });

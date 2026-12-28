@@ -54,7 +54,7 @@ pub struct Call {
 /// What a method gives, of a binding or of this Worker.
 pub enum Answer {
     Json(Json),
-    /// An RPC reply to JavaScript. Each `{"$bytes": n}` in the JSON refers to blob n, starting at zero.
+    /// An RPC reply or a result of Call::send_with_bytes(). Each `{"$bytes": n}` in the JSON refers to blob n, starting at zero.
     JsonWithBytes(Json, Vec<Vec<u8>>),
     Bytes(Vec<u8>),
     Stream(Stream),
@@ -79,12 +79,21 @@ impl Call {
     }
 
     pub fn send(self) -> Result<Answer, Error> {
+        self.invoke(32)
+    }
+
+    /// Preserve nested binary values as Answer::JsonWithBytes. Single-key $bytes objects are reserved.
+    pub fn send_with_bytes(self) -> Result<Answer, Error> {
+        self.invoke(56)
+    }
+
+    fn invoke(self, operation: u8) -> Result<Answer, Error> {
         let steps = Json::List(self.steps).write();
         let mut fields: Vec<&[u8]> = vec![self.place.as_bytes(), self.name.as_bytes(), steps.as_bytes()];
         for blob in self.blobs.iter() {
             fields.push(&blob[..]);
         }
-        let mut reply = wire::call(32, &fields[..])?.unwrap_or(Vec::new()).into_iter();
+        let mut reply = wire::call(operation, &fields[..])?.unwrap_or(Vec::new()).into_iter();
         let kind = text(reply.next());
         if kind == "response" {
             return Ok(Answer::Response(response(Some(reply.collect()))?));
@@ -93,6 +102,7 @@ impl Call {
         Ok(match kind.as_str() {
             "stream" => Answer::Stream(Stream::new(text(value))),
             "bytes" => Answer::Bytes(value.unwrap_or(Vec::new())),
+            "json-bytes" => Answer::JsonWithBytes(Json::parse(&text(value))?, reply.collect()),
             _ => Answer::Json(Json::parse(&text(value))?),
         })
     }

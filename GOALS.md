@@ -99,7 +99,7 @@ Add a runnable example and a workerd test for each feature.
 - scope: worker/src, runtime, examples/rpc, test
 
 - [x] Round-trip [nested bytes](docs/guide.md#bytes-inside-rpc-results) from JavaScript through a Rattle method and back.
-- [ ] Preserve nested bytes when Rattle calls a binding.
+- [x] Preserve nested bytes when Rattle calls a binding with [`send_with_bytes()`](docs/guide.md#bytes-inside-rpc-results).
 - [ ] Round-trip functions and `RpcTarget` objects.
 
 ## G-009: Integrate more compute and database services

@@ -149,9 +149,14 @@ The [`bundle` example](../examples/rpc/src/main.rs) reuses the incoming `argumen
 `arguments.blobs`. A missing or invalid index rejects the call. Reserve single-key `$bytes` objects
 for these references. Use `Answer::Json` to return them literally.
 
-This behavior is tested in workerd. If you match every `Answer` variant explicitly, add a
-`JsonWithBytes` arm. When Rattle calls a binding, nested bytes still arrive as lists of numbers.
-Top-level bytes still use `Answer::Bytes`.
+When calling a binding from Rattle, choose `send_with_bytes()` to keep nested binary data.
+The [`relay` method](../examples/rpc/src/main.rs) forwards the resulting `Answer::JsonWithBytes`
+to JavaScript. The first element holds the JSON and the second holds the byte buffers in
+index order. Ordinary numeric lists stay lists. A result with a literal single-key `$bytes`
+object is rejected in this mode to avoid confusing it with a buffer reference.
+
+`send()` and `json()` keep their existing behavior for nested bytes, converting them to lists
+of numbers. Top-level bytes still use `Answer::Bytes` with both send methods.
 
 ### Work after the answer (`waitUntil`)
 

@@ -13,6 +13,7 @@ fn main() {
         .method("default", "reverse", reverse)
         .method("default", "echo", echo)
         .method("default", "bundle", bundle)
+        .method("default", "relay", relay)
         .method("default", "shout", shout)
         .method("default", "same", same)
         .method("default", "report", report)
@@ -58,6 +59,15 @@ fn echo(arguments: Arguments) -> Result<Answer, Error> {
 /// Return the arguments in a list, keeping nested bytes as Uint8Arrays for the caller.
 fn bundle(arguments: Arguments) -> Result<Answer, Error> {
     Ok(Answer::JsonWithBytes(Json::List(arguments.values), arguments.blobs))
+}
+
+/// Call another method and forward its reply without converting nested binary values into number arrays.
+fn relay(arguments: Arguments) -> Result<Answer, Error> {
+    let mut call = Binding::new("MATHS").call("bundle", arguments.values);
+    for blob in arguments.blobs.into_iter() {
+        call = call.blob(blob);
+    }
+    call.send_with_bytes()
 }
 
 /// Reads a stream in parts.
