@@ -80,6 +80,7 @@ npx wrangler deploy
 | A JSON API | [KV reads and writes](examples/kv-json/src/users.rs) · [R2 and D1](examples/storage/src/main.rs) |
 | A GitHub App | [Verify webhooks and sign JWTs](examples/signing/src/main.rs) · [Web Crypto guide](docs/guide.md#sign-and-verify-with-web-crypto) |
 | A background job | [Cron and queues](examples/events/src/main.rs) · [Workflows](examples/platform/src/main.rs) |
+| A client waiting for work | [Durable Object long polling](docs/guide.md#wait-for-a-durable-object-signal) · [Events example](examples/events/src/main.rs) |
 | A chat room | [WebSockets and Durable Objects](examples/chat/src/main.rs) |
 | A service for other Workers | [RPC methods](examples/rpc/src/handlers.rs) |
 | A parameterized Hyperdrive query | [PostgreSQL](examples/postgres) · Local database test with Docker |
@@ -88,7 +89,7 @@ npx wrangler deploy
 
 **Early preview.** APIs may change. [Source checks](docs/guide.md#prove-it-optional)
 cover the Rattle handlers in all ten examples using a model of event delivery.
-The WebAssembly output and JavaScript host are unproved.
+The [proof coverage table](docs/guide.md#what-the-verdict-covers) explains why the WebAssembly output and JavaScript host remain unproved.
 See [binding coverage](docs/guide.md#what-is-covered) and [benchmarks](docs/performance.md).
 
 ## Roadmap

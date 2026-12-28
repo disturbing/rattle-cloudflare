@@ -12,13 +12,39 @@ pub(crate) struct Class {
     pub sockets: Option<Handlers>,
 }
 
-/// The Durable Object that is running, with its storage. Nothing else of it lasts between two events.
+/// The Durable Object that is running, with its storage and in-memory signal queues.
 pub struct ObjectContext {
     /// The name that it was called by, or its id if the runtime doesn't give that.
     pub name: String,
 }
 
 impl ObjectContext {
+    /// In a fetch handler, wait for a named signal. True means signalled, false
+    /// means timeout. A disconnect is an error. Maximum timeout is 2,147,483,647 ms.
+    pub fn wait_for_signal(&self, name: &str, timeout_ms: u32) -> Result<bool, Error> {
+        Ok(wire::call(64, &[name.as_bytes(), timeout_ms.to_string().as_bytes()])?.is_some())
+    }
+
+    /// Wake the oldest matching request. Signals sent to an empty queue are lost.
+    pub fn wake_one(&self, name: &str) -> Result<bool, Error> {
+        Ok(self.signals(name, "one")? != 0)
+    }
+
+    /// Wake all current requests waiting for this name and return how many woke.
+    pub fn wake_all(&self, name: &str) -> Result<u32, Error> {
+        self.signals(name, "all")
+    }
+
+    /// A snapshot of the current queue length. Another request can change it.
+    pub fn waiting(&self, name: &str) -> Result<u32, Error> {
+        self.signals(name, "count")
+    }
+
+    fn signals(&self, name: &str, action: &str) -> Result<u32, Error> {
+        let reply = wire::call(65, &[name.as_bytes(), action.as_bytes()])?.unwrap_or(Vec::new());
+        text(reply.into_iter().next()).parse::<u32>().map_err(|_| Error(String::from("invalid signal count")))
+    }
+
     pub fn get(&self, key: &str) -> Result<Option<Vec<u8>>, Error> {
         match wire::call(14, &[key.as_bytes()])? {
             Some(fields) => Ok(fields.into_iter().next()),
