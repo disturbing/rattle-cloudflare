@@ -197,14 +197,6 @@ test('calls the other bindings', async () => {
   assert.deepEqual(await say('/cache'), [200, 'false kept true']);
 });
 
-test('limits a rate', async () => {
-  const all = [];
-  for (let index = 0; index < 5; index++) all.push((await say('/limit'))[1]);
-  // A new minute may begin once on the way, which allows two more.
-  assert.equal(all[0], 'allowed');
-  assert.ok(all.includes('over'), String(all));
-});
-
 test('echoes bytes through an inbound service binding connection', async () => {
   const forwarder = await worker.getWorker('forwarder');
   const bytes = new Uint8Array([0, 255, 123, 128, 14, 0]);
@@ -295,12 +287,5 @@ test('a Workflow compensates an earlier step after downstream failure', async ()
   const receipt = await eventually(() => seen.get('released:cancelled'), (value) => value !== null);
   assert.equal(receipt, 'receipt:cancelled');
   const now = await eventually(() => statusOf('cancelled'), ({ status }) => status === 'errored');
-  assert.match(now.error.message, /NonRetryableError|refused/);
-});
-
-test('a Workflow fails at once when a step says to stop', async () => {
-  await say('/orders/two', post('{"refuse":true}'));
-  const now = await eventually(() => statusOf('two'), ({ status }) => status === 'complete' || status === 'errored');
-  assert.equal(now.status, 'errored');
   assert.match(now.error.message, /NonRetryableError|refused/);
 });

@@ -1,5 +1,3 @@
-# Proves the examples, with the release of disturbing/rattle that the repository's variable RATTLE_CHECK_RELEASE names. It has to have
-# the recorded proofs of its library. Without the variable this job is skipped, and nothing says that anything is proved.
 name: check
 on:
   push:
@@ -9,7 +7,6 @@ permissions:
   contents: read
 jobs:
   check:
-    if: vars.RATTLE_CHECK_RELEASE != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -21,13 +18,20 @@ jobs:
           node-version: "26"
       - name: Install the compiler and the recorded proofs
         run: |
+          if [ -z "$RELEASE" ]; then
+            RELEASE="toolchain-$(node -p 'require("./toolchain.json").release')"
+          fi
+          echo "RELEASE=$RELEASE" >> "$GITHUB_ENV"
           curl -fsSL -o "$RUNNER_TEMP/install.sh" "https://github.com/disturbing/rattle/releases/download/$RELEASE/install.sh"
           RATTLE_PROOFS=1 sh "$RUNNER_TEMP/install.sh"
-      # The proof of the worker crate, for as long as neither it nor the release changes.
+      # Restore a compatible cache on edits. bin/check.mjs fingerprints each
+      # entry point, its proof inputs, the worker crate and the compiler.
       - uses: actions/cache@v5
         with:
           path: ~/.cache/rattle-cloudflare/check
-          key: check-${{ vars.RATTLE_CHECK_RELEASE }}-${{ hashFiles('worker/src/**', 'check/**', 'bin/check.mjs') }}
+          key: check-${{ env.RELEASE }}-${{ hashFiles('worker/src/**', 'check/**', 'bin/check.mjs') }}-${{ hashFiles('examples/**/src/**', 'examples/**/proofs/**', 'examples/**/specs/**', 'examples/**/lemmas/**', 'examples/platform/version/**', 'template/src/**', 'bench/rattle/src/**', 'test/services/**', 'test/signing/**') }}
+          restore-keys: |
+            check-${{ env.RELEASE }}-${{ hashFiles('worker/src/**', 'check/**', 'bin/check.mjs') }}-
       - run: npm run check:examples
       - name: Planted errors are refused
         run: RATTLE_CHECK=$(echo ~/.rattle/rattle-*) node --test test/check.test.mjs

@@ -128,12 +128,3 @@ test('lists keys over several pages', async () => {
   for (const name of names) await Promise.all([bucket.put(name, ''), namespace.put(name, '')]);
   assert.deepEqual(await say('/keys'), [200, '1001 in 2;1001 in 2;']);
 });
-
-test('a D1 batch happens whole or not at all', async () => {
-  const count = async () =>
-    (await worker.getD1Database('DB')).prepare('SELECT count(*) AS n FROM notes WHERE id >= 100').first('n');
-  assert.equal((await say('/both-notes', { method: 'POST' }))[0], 500);
-  assert.equal(await count(), 0);
-  assert.deepEqual(await say('/both-notes', { method: 'POST', body: 'x' }), [201, 'added']);
-  assert.equal(await count(), 2);
-});

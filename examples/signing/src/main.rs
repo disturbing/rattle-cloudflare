@@ -2,6 +2,8 @@
 use std::time::UNIX_EPOCH;
 use worker::{Error, Json, Request, Response, crypto, fetch_manual, serve, variable};
 
+mod webhook;
+
 fn main() {
     serve(handle);
 }
@@ -10,55 +12,29 @@ fn handle(request: Request) -> Response {
     if request.method != "POST" || request.path() != "/webhook" {
         return Response::text(404, "no such page");
     }
-    match receive(&request) {
-        Ok(reply) => reply,
-        Err(_) => Response::text(500, "webhook processing failed"),
-    }
+    webhook::receive(&request.body, signature_header(&request))
 }
 
-// Reject missing, duplicate, truncated and malformed headers before verification.
-fn signature(request: &Request) -> Option<Vec<u8>> {
+// Require exactly one signature header before decoding it.
+fn signature_header(request: &Request) -> Option<&str> {
     let mut found = None;
     for (name, value) in request.headers.iter() {
         if name == "x-hub-signature-256" {
             if found.is_some() {
                 return None;
             }
-            let hex = value.strip_prefix("sha256=")?;
-            if hex.len() != 64 {
-                return None;
-            }
-            let mut bytes = Vec::new();
-            for pair in hex.as_bytes().chunks(2) {
-                let digits = std::str::from_utf8(pair).ok()?;
-                if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-                    return None;
-                }
-                bytes.push(u8::from_str_radix(digits, 16).ok()?);
-            }
-            found = Some(bytes);
+            found = Some(value.as_str());
         }
     }
     found
 }
 
-fn receive(request: &Request) -> Result<Response, Error> {
-    let Some(mac) = signature(request) else {
-        return Ok(Response::text(401, "invalid signature"));
-    };
-    if !crypto::verify_hmac_sha256("WEBHOOK_SECRET", &request.body, &mac)? {
-        return Ok(Response::text(401, "invalid signature"));
-    }
-
+fn lookup_app() -> Result<u16, Error> {
     // Use a fixed endpoint and do not forward the bearer token through redirects.
     let mut app = Request::get("https://api.github.com/app");
     app.headers.push((String::from("user-agent"), String::from("rattle-cloudflare")));
     app.headers.push((String::from("authorization"), format!("Bearer {}", token()?)));
-    let reply = fetch_manual(&app)?;
-    if reply.status != 200 {
-        return Ok(Response::text(502, "GitHub App lookup failed"));
-    }
-    Ok(Response::text(200, "verified"))
+    Ok(fetch_manual(&app)?.status)
 }
 
 fn token() -> Result<String, Error> {

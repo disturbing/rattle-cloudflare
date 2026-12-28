@@ -89,8 +89,17 @@ npm run build:kv-json              # or build:chat, build:rpc, etc.
 npm run build:fixtures             # isolated bundles for panic and reuse tests
 node --test test/worker.test.mjs   # one suite after building its fixture
 npm test                           # rebuild all eight examples and run the tests
-npm run deploy:check               # bundle every example without uploading
+npm run build:pool                 # test-only services and unoptimized storage
+npm run test:pool                  # run compiled Workers with local bindings
+npm run deploy:check               # bundle the eight examples without uploading
 ```
+
+**Prove application decisions first.** Trust Cloudflare’s documented service behavior.
+Add a runtime test only for a specific gap in our code, such as translating a rejected
+promise across the Wasm boundary. Name the gap in the test or its comment, check for
+overlap with the Node suite and retire the case when a proof covers the same path.
+See the [coverage map](docs/testing.md). Run a single project with
+`npm run test:pool -- --project platform`.
 
 Use local fixtures, private temporary directories and ephemeral ports for tests.
 Wait for readiness signals and repeat new tests in parallel before review.
@@ -99,14 +108,14 @@ Keep generated builds, real account IDs and credentials out of commits.
 For proof changes, follow the [proof setup](docs/guide.md#prove-it-optional)
 and run `npm run check:examples`. It proves the eight standard example entry
 points, the two optional services, the isolated version handler, the project
-template and the Rattle benchmark. KV and RPC use `src/checked.rs`
+template, the Rattle benchmark and the services and signing fixtures. KV and RPC use `src/checked.rs`
 for normal builds. Only `npm run build:fixtures` compiles their intentionally
 panicking `src/main.rs` wrappers into `test/build`. The refusal tests verify
 that neither wrapper can pass a proof. The signing fixture in `test/signing`
 exercises the crypto functions separately.
 
-The separate proof job runs only if
-`RATTLE_CHECK_RELEASE` is configured in GitHub. Say which checks you ran,
+The proof job defaults to the release pinned in `toolchain.json`. A repository can
+override it with `RATTLE_CHECK_RELEASE` to select a toolchain with recorded proofs. Say which checks you ran,
 which you skipped and whether you tested on Cloudflare. Include a small
 reproduction for bug fixes and update the guide if an API changes.
 

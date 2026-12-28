@@ -143,3 +143,13 @@ and the rules example. G-005 extends these checks to event handlers.
 - [x] [Wake the oldest waiter or everyone](examples/events/src/main.rs) on the same object and topic.
 - [x] Remove disconnected requests, abort listeners and timers.
 - [x] [Exercise concurrency, timeout and disconnects in workerd](test/signals.test.mjs) using queue state and a real HTTP connection.
+
+## G-014: Prove Worker behavior and test the remaining runtime gaps
+- status: done
+- group: Source proofs
+- scope: examples, worker/src/response.rt, test/pool, runtime/host.mjs, docs
+
+- [x] [Prove application decisions](docs/testing.md) for storage, queues, Workflows, chat, RPC, rules and webhooks.
+- [x] Verify the checker rejects a [missing-signature regression](test/check.test.mjs).
+- [x] Exercise [Workflow replay and rollback dispatch](test/pool/platform/workflows.test.mjs) and preserve [closed WebSocket data](test/pool/chat/chat.test.mjs) in the JavaScript host.
+- [x] Compare [development and optimized Wasm](test/pool/optimizer) and document [upstream verification work](docs/verified-wasm.md).

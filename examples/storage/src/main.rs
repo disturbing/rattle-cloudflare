@@ -4,15 +4,14 @@
 
 use worker::{D1, Error, Kv, R2, Request, Response, Value, serve, variable};
 
+mod reply;
+
 fn main() {
     serve(handle);
 }
 
 fn handle(request: Request) -> Response {
-    match route(&request) {
-        Ok(response) => response,
-        Err(error) => Response::text(500, &error.0),
-    }
+    reply::finish(route(&request))
 }
 
 fn route(request: &Request) -> Result<Response, Error> {
@@ -39,19 +38,16 @@ fn route(request: &Request) -> Result<Response, Error> {
         ("GET", "/notes") => list(),
         ("GET", "/values") => values(),
         ("GET", "/keys") => keys(),
-        ("GET", "/range") => Ok(match R2::new("FILES").get_range("range/abc", 2, 3)? {
-            Some(object) => Response::new(200, "text/plain", object.body),
-            None => Response::text(404, "no such file"),
-        }),
+        ("GET", "/range") => Ok(reply::object(R2::new("FILES").get_range("range/abc", 2, 3)?, Some("text/plain"))),
         ("POST", "/both-notes") => {
             // The body is NULL if the request's is empty, which the table refuses.
             let last = if request.body.is_empty() { Value::Null } else { Value::Text(String::from("last")) };
             let insert = "INSERT INTO notes (id, body) VALUES (?, ?)";
-            D1::new("DB").batch(&[
+            let batch = D1::new("DB").batch(&[
                 (insert, vec![Value::Integer(100), Value::Text(String::from("first"))]),
                 (insert, vec![Value::Integer(101), last]),
-            ])?;
-            Ok(Response::text(201, "added"))
+            ]);
+            reply::created(batch, "added")
         }
         ("GET", "/too-large") => {
             D1::new("DB").query("SELECT ?", &[Value::Integer(i64::MAX)])?;
@@ -71,17 +67,13 @@ fn file(request: &Request, key: &str) -> Result<Response, Error> {
                     content_type = value.as_str();
                 }
             }
-            files.put(key, &request.body[..], content_type)?;
-            Ok(Response::text(201, "stored"))
+            reply::created(files.put(key, &request.body[..], content_type), "stored")
         }
         "DELETE" => {
             files.delete(key)?;
             Ok(Response::text(200, "deleted"))
         }
-        _ => Ok(match files.get(key)? {
-            Some(object) => Response::new(200, &object.content_type, object.body),
-            None => Response::text(404, "no such file"),
-        }),
+        _ => Ok(reply::object(files.get(key)?, None)),
     }
 }
 

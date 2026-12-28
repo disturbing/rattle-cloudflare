@@ -2,6 +2,9 @@
 
 use worker::{DurableObjects, Error, ObjectContext, Request, Response, Socket, SocketMessage, Worker, fetch};
 
+mod messages;
+use messages::Delivery;
+
 const EVERYONE: &str = "everyone";
 
 fn main() {
@@ -65,10 +68,10 @@ fn entered(room: &ObjectContext, name: &str) -> Result<(), Error> {
 }
 
 fn say(room: &ObjectContext, socket: &Socket, message: SocketMessage) -> Result<(), Error> {
-    match message {
-        SocketMessage::Text(text) if text == "/leave" => socket.close(3000, "bye"),
-        SocketMessage::Text(text) => tell(room, &format!("{}: {text}", name(socket)?)),
-        SocketMessage::Binary(bytes) => socket.send(&bytes[..]),
+    match messages::route(message) {
+        Delivery::Close(code) => socket.close(code, "bye"),
+        Delivery::Broadcast(text) => tell(room, &format!("{}: {text}", name(socket)?)),
+        Delivery::Echo(bytes) => socket.send(&bytes[..]),
     }
 }
 

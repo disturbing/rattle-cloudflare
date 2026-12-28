@@ -4,6 +4,9 @@ use worker::{
     Batch, DurableObjects, Error, Kv, ObjectContext, Queue, Request, Response, Scheduled, Service, Value, Worker, fetch_all,
 };
 
+mod jobs;
+use jobs::Action;
+
 fn main() {
     Worker::new()
         .fetch(handle)
@@ -133,11 +136,12 @@ fn tick(event: Scheduled) -> Result<(), Error> {
 
 fn consume(batch: Batch) -> Result<(), Error> {
     for message in batch.messages.iter() {
-        match String::from_utf8_lossy(&message.body[..]).into_owned().as_str() {
-            "later" if message.attempts == 1 => message.retry(0)?,
-            "done" => message.ack()?,
-            "bad" => return Err(Error(String::from("a bad message"))),
-            body => Kv::new("SEEN").put(&format!("job:{body}"), message.attempts.to_string().as_bytes())?,
+        let body = String::from_utf8_lossy(&message.body[..]).into_owned();
+        match jobs::action(&body, message.attempts) {
+            Action::Retry => message.retry(0)?,
+            Action::Ack => message.ack()?,
+            Action::Fail => return Err(Error(String::from("a bad message"))),
+            Action::Record => Kv::new("SEEN").put(&format!("job:{body}"), message.attempts.to_string().as_bytes())?,
         }
     }
     Ok(())

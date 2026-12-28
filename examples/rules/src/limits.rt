@@ -5,6 +5,8 @@
 pub fn page_size(asked: u32) -> u32
     ensures in_range { 1 ≤ result × result ≤ 100 }
     ensures as_asked { 1 ≤ asked → asked ≤ 100 → result ≡ asked }
+    ensures minimum { asked ≡ 0 → result ≡ 1 }
+    ensures maximum { 100 ≤ asked → result ≡ 100 }
 {
     asked.max(1).min(100)
 }
@@ -14,6 +16,7 @@ pub fn discounted(cents: u32, percent: u32) -> u32
     ensures never_more { result ≤ cents }
     ensures free { 100 ≤ percent → result ≡ 0 }
     ensures unchanged { percent ≡ 0 → result ≡ cents }
+    ensures rounded_discount { percent < 100 → result ≡ cents - (cents * percent / 100) }
 {
     if percent >= 100 {
         return 0;
@@ -24,6 +27,7 @@ pub fn discounted(cents: u32, percent: u32) -> u32
 /// The largest number, or 0 if there is none. What `IsAtLeastAll` means is in `specs/Lib.antt`.
 pub fn largest(numbers: &Vec<u32>) -> u32
     ensures at_least_all { specs.IsAtLeastAll result numbers.now }
+    ensures least_bound { (bound : ℕ) → specs.IsAtLeastAll bound numbers.now → result ≤ bound }
 {
     let mut best = 0;
     let mut at = 0;

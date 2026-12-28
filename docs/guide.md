@@ -4,8 +4,9 @@
 
 ## What is covered
 
-**Live** was tried by hand on Cloudflare, **workerd** is tested on every change in Cloudflare's own runtime, and **stand-in** is tested against an
-imitation of the service. **Untested** should work by its documentation, but nobody has tried it.
+**Live** records a previous check on Cloudflare. **Unverified** marks an integration we have not exercised directly. **workerd** runs in Cloudflare’s local runtime.
+**Stand-in** means a local fixture implements just the calls the Worker makes.
+[Run the integration suites](testing.md) to see which service effects each test observes.
 
 | Events | How | Tested |
 |---|---|---|
@@ -30,19 +31,20 @@ imitation of the service. **Untested** should work by its documentation, but nob
 | Workflows | `Workflows` starts and asks; `Steps` does steps, retries, sleeps, waits for events | workerd, live |
 | Methods of other Workers and of Durable Objects, and serving them (RPC) | `Binding`, `DurableObjects::call`, `Worker::method`, `Worker::object_method` | workerd, live |
 | Workers AI, AI Gateway | `Ai`: `run`, `run_streamed`, `gateway` | stand-in, live |
-| Vectorize, Images | `Binding` | live: upsert, query and get; size and format, and making one smaller |
-| Cache, rate limits, static assets | `Cache`, `RateLimit`, `Service` | workerd; cache and rate limits: live; assets: stand-in |
+| Vectorize | `Binding` | live upsert, query and get |
+| Images | `Binding` | workerd stream and response adapter, live metadata and resizing |
+| Cache, rate limits, static assets | `Cache`, `RateLimit`, `Service` | workerd Cache, simulated rate verdicts and assets, live Cache and rate limits |
 | Worker Loaders | [`WorkerLoader::fetch`](#load-a-child-worker) | workerd |
 | Workers for Platforms | `Dispatch` | stand-in |
 | Inbound TCP | [`Worker::connect`](#accept-a-connection) | workerd service binding |
 | TCP, WebSockets to and from other servers | `Tcp`, `WebSocket` | workerd, live |
 | Analytics Engine | `Binding` | workerd |
 | [Version metadata](#verify-version-metadata-on-cloudflare) | `Binding::new("VERSION").get("id")` | workerd, live |
-| Containers | [Echo example](../examples/containers) via `DurableObjects::fetch` | local Wrangler with Docker |
-| Hyperdrive | [PostgreSQL example](../examples/postgres) via `pg` and `Binding` | workerd with local PostgreSQL 16 |
-| Raw Hyperdrive connection | `Tcp::hyperdrive` | untested |
-| mTLS certificates, VPC services | `Service`, as they have only `fetch` | untested |
-| AI Search, Stream, Browser, email sending, Pipelines, K2, Secrets Store, Flagship, and others | `Binding`, by the names in Cloudflare's documentation | untested |
+| Containers | [Echo example](../examples/containers) via `DurableObjects::fetch` | optional local Wrangler with Docker |
+| Hyperdrive | [PostgreSQL example](../examples/postgres) via `pg` and `Binding` | optional workerd with local PostgreSQL 16 |
+| Raw Hyperdrive connection | `Tcp::hyperdrive` | workerd with a local TCP peer |
+| mTLS certificates, VPC services | `Service::fetch` | unverified |
+| AI Search, Stream, Browser Run, email sending, Pipelines, K2, Secrets Store, Flagship | `Binding` | unverified against managed services |
 
 `Binding` calls any method that takes and gives JSON, bytes, streams or responses:
 
@@ -114,7 +116,7 @@ fn inspect() -> Result<Response, Error> {
 its status, body and `location` header when present. Check the destination
 before sending credentials in a follow-up request. Both calls buffer the body.
 
-The [KV example](../examples/kv-json/src/users.rs) returns the visitor's
+The [KV example](../examples/kv-json/src/users.rt) returns the visitor's
 country and city at `/location`, with JSON `null` for unavailable values.
 The [local tests](../test/request.test.mjs) provide an upstream redirect for
 `/redirect` and compare it with the same request through `/proxy`.
@@ -373,7 +375,7 @@ fn add(arguments: Arguments) -> Result<Answer, Error> {
 A method takes JSON, bytes, dates and streams, and gives JSON, bytes, a stream or a response. An error reaches the caller as its
 message. `arguments.props` is what the caller's binding was configured with, so a method can trust it. Build with `--entrypoint default
 --entrypoint Admin --object Counter`. From Rattle, call a method with `Binding::new("MATHS").call("add", vec![..]).json()?`, or on an
-object with `DurableObjects::new("COUNTERS").call("name", "increment", vec![..]).json()?`. [`examples/rpc`](../examples/rpc/src/handlers.rs) has all of it.
+object with `DurableObjects::new("COUNTERS").call("name", "increment", vec![..]).json()?`. [`examples/rpc`](../examples/rpc/src/handlers.rt) has all of it.
 
 #### Forward a callback or an RPC target
 
@@ -411,12 +413,12 @@ fn attachment(arguments: Arguments) -> Result<Answer, Error> {
 }
 ```
 
-The [`bundle` example](../examples/rpc/src/handlers.rs) reuses the incoming `arguments.values` and
+The [`bundle` example](../examples/rpc/src/handlers.rt) reuses the incoming `arguments.values` and
 `arguments.blobs`. A missing or invalid index rejects the call. Reserve single-key `$bytes` objects
 for these references. Use `Answer::Json` to return them literally.
 
 When calling a binding from Rattle, choose `send_with_bytes()` to keep nested binary data.
-The [`relay` method](../examples/rpc/src/handlers.rs) forwards the resulting `Answer::JsonWithBytes`
+The [`relay` method](../examples/rpc/src/handlers.rt) forwards the resulting `Answer::JsonWithBytes`
 to JavaScript. The first element holds the JSON and the second holds the byte buffers in
 index order. Ordinary numeric lists stay lists. A result with a literal single-key `$bytes`
 object is rejected in this mode to avoid confusing it with a buffer reference.
@@ -449,10 +451,16 @@ object must remember across restarts goes in its storage. [`examples/events`](..
 
 | Layer | Evidence | Remaining limits |
 | --- | --- | --- |
-| Rattle handlers | [Source checks](../.github/workflows/check.yml) for 13 entry points, including all ten examples | No panics or undefined behavior under the printed assumptions. Functional properties require explicit contracts. |
+| Rattle handlers | [Source checks](../.github/workflows/check.yml) for 15 entry points, including all ten examples | No panics or undefined behavior under the printed assumptions. Functional properties require explicit contracts. |
 | Event delivery | [Model](../check/serve.rs) checks each registered handler with arbitrary input | Actual routing, callback order and deferred execution live outside the model. |
 | JavaScript host and bindings | [Workerd tests](../test), including [signals](../test/signals.test.mjs) and [signing](../test/signing.test.mjs) | These tests cover selected cases. [Service coverage](#what-is-covered) distinguishes live tests, stand-ins and gaps. |
 | Deployed Wasm | Runtime tests and Wrangler bundle checks | [Rattled’s Wasm proof inventory](https://github.com/disturbing/Rattled/blob/main/rattle/compiler/backend/wasm/PROOF.md) covers parts of the compiler. Whole-module generation, `wasm-opt` and host execution remain outside the verdict. |
+
+The [webhook contracts](../examples/signing/src/webhook.rt) prove that a missing signature,
+a value of the wrong byte length or a negative verdict returns 401. A verifier error returns 500, and a 200 requires a positive verdict.
+[Runtime tests](../test/signing.test.mjs) exercise the parser, Web Crypto and the outgoing request.
+See [how proofs and integration tests fit together](testing.md#what-a-proof-leaves-open)
+and the [existing Wasm verification work](verified-wasm.md).
 
 ### Check your Worker
 
@@ -486,7 +494,7 @@ ensures status_code { result.status ≡ 200 ⊎ result.status ≡ 404 }
 Run `npm run check:examples` from the repository root. The checker runs on
 the same Rattle sources as the normal builds of KV, rules, storage, events,
 chat, platform, RPC, signing, PostgreSQL and Containers. It also checks the starter,
-the isolated version handler and the Rattle benchmark. The two intentional failures
+the isolated version handler, the Rattle benchmark and the signing and services test fixtures. The two intentional failures
 live only in the KV and RPC test wrappers. CI checks that the prover rejects
 both. A successful check covers the source and its stated contracts. It
 does not verify service behavior or the generated module.
