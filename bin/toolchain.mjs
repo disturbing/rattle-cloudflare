@@ -1,7 +1,7 @@
 // Downloads the pinned compiler (toolchain.json) into a cache, checking its SHA-256.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -47,8 +47,15 @@ export async function toolchain() {
     if (found !== sha256) throw new Error(`${url}: SHA-256 is ${found}, expected ${sha256}`);
     // The rest is for proofs and for other targets, and more than half of it all.
     const wanted = ['bin', 'lib/wasm32', 'BUILD-INFO', 'LICENSE', 'NOTICE', 'notices'].map((part) => `${name}/${part}`);
-    const { status, stderr, error } = spawnSync('tar', [url.endsWith('.zip') ? '-xf' : '-xJf', '-', '-C', work, ...wanted], { input: bytes, encoding: 'utf8' });
+    // Give Windows tar a seekable ZIP so it can read the central directory, including the first entries.
+    const zip = url.endsWith('.zip') ? join(work, 'toolchain.zip') : undefined;
+    if (zip) writeFileSync(zip, bytes);
+    const args = zip ? ['-xf', zip, '-C', work] : ['-xJf', '-', '-C', work, ...wanted];
+    const { status, stderr, error } = spawnSync('tar', args, { input: zip ? undefined : bytes, encoding: 'utf8' });
     if (status !== 0) throw new Error(`can't unpack the compiler. This needs \`tar\` and, on Linux, \`xz\` (the package xz-utils or xz).\n${stderr || error?.message}`);
+    for (const part of [host === 'x86_64-windows' ? 'bin/rattle.exe' : 'bin/rattle', 'lib/wasm32/std.rti', 'LICENSE', 'NOTICE', 'BUILD-INFO']) {
+      if (!existsSync(join(work, name, part))) throw new Error(`${url}: missing ${part}`);
+    }
     try {
       renameSync(join(work, name), home);
     } catch (error) {
