@@ -34,14 +34,13 @@ and the [workerd tests](test/request.test.mjs).
 Wasm byte for byte with a fresh session. See [local development](CONTRIBUTING.md#incremental-builds).
 
 ## G-003: Verify more bindings on Cloudflare
-- status: open
+- status: done
 - group: Worker APIs
-- stage: next
 - scope: examples/platform, docs/guide.md
 - why: Several bindings only have stand-in tests or documentation.
 
-Use the [coverage table](docs/guide.md#what-is-covered) to choose a binding.
-Record the live operation, expected result, cleanup steps and any limits.
+- [x] Verify [version metadata](docs/guide.md#verify-version-metadata-on-cloudflare) against the active deployment ID.
+- [x] Record the live result, cleanup and limits. See the [coverage table](docs/guide.md#what-is-covered) for other bindings.
 
 ## G-004: Reduce CPU time for loops and JSON
 - status: open
