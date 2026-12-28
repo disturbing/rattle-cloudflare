@@ -1,0 +1,49 @@
+# Publishes a release on npm. npm trusts this file by its name and takes the run's OIDC token, so no npm token is stored anywhere.
+# CONTRIBUTING.md says how to set that up. Until then, NPM_PUBLISH isn't "true", and a release publishes nothing.
+name: publish
+on:
+  release:
+    types: [published]
+  workflow_dispatch:  # Start it on a tag: gh workflow run publish.yml --ref v1.2.3
+permissions:
+  contents: read
+jobs:
+  pack:
+    # This repository also has releases of compilers.
+    if: github.event_name == 'workflow_dispatch' || (vars.NPM_PUBLISH == 'true' && startsWith(github.ref_name, 'v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: The tag is the version in package.json
+        run: test "$GITHUB_REF" = "refs/tags/v$(node -p 'require("./package.json").version')"
+      - run: npm ci
+      - run: node --test test/package.test.mjs
+      - run: npm pack
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: rattle-cloudflare-*.tgz
+          if-no-files-found: error
+
+  # Only this job can publish, and it runs none of the code of the package or its dependencies.
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"  # Trusted publishing needs npm 11.5.1 or later.
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - run: npm publish ./rattle-cloudflare-*.tgz
