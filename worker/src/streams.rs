@@ -12,6 +12,22 @@ impl Stream {
         Stream { id }
     }
 
+    /// Stream HTML through Cloudflare's HTMLRewriter. Replacement text is escaped.
+    pub fn replace_html_text(self, selector: &str, text: &str) -> Result<Stream, Error> {
+        self.rewrite(selector, "text", text)
+    }
+
+    /// Remove matching elements, including all their descendants.
+    pub fn remove_html(self, selector: &str) -> Result<Stream, Error> {
+        self.rewrite(selector, "remove", "")
+    }
+
+    fn rewrite(self, selector: &str, action: &str, value: &str) -> Result<Stream, Error> {
+        let fields = &[self.id.as_bytes(), selector.as_bytes(), action.as_bytes(), value.as_bytes()];
+        let result = wire::call(57, fields)?.unwrap_or(Vec::new());
+        Ok(Stream::new(text(result.into_iter().next())))
+    }
+
     /// Waits for the next part. `None` means the end.
     pub fn next(&self) -> Result<Option<Vec<u8>>, Error> {
         match wire::call(33, &[self.id.as_bytes()])? {

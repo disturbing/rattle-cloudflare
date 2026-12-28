@@ -21,6 +21,7 @@ imitation of the service. **Untested** should work by its documentation, but nob
 | Bindings and calls | How | Tested |
 |---|---|---|
 | KV, R2, D1, queues, Durable Objects, service bindings, variables, secrets | `Kv`, `R2`, `D1`, `Queue`, `DurableObjects`, `Service`, `variable` | workerd, live |
+| Streaming HTMLRewriter | [`Stream::remove_html`, `Stream::replace_html_text`](#rewrite-html-as-it-streams) | workerd |
 | Streamed R2 downloads | [`R2::get_streamed`](#stream-an-r2-download) | workerd |
 | Workflows | `Workflows` starts and asks; `Steps` does steps, retries, sleeps, waits for events | workerd, live |
 | Methods of other Workers and of Durable Objects, and serving them (RPC) | `Binding`, `DurableObjects::call`, `Worker::method`, `Worker::object_method` | workerd, live |
@@ -100,6 +101,21 @@ Only enable this where bypassing the Worker is safe. Keep authentication and
 authorization routes closed. Cloudflare [cannot replay a consumed body](https://developers.cloudflare.com/workers/runtime-apis/context/#passthroughonexception).
 The helper returns an error if the body has already been consumed. Prefer
 bodyless requests and handle origin fetch failures explicitly.
+
+### Rewrite HTML as it streams
+
+POST HTML to `/html` in the [platform example](../examples/platform/src/main.rs).
+Cloudflare’s [HTMLRewriter](https://developers.cloudflare.com/workers/runtime-apis/html-rewriter/)
+removes draft elements and replaces the contents of every heading. It escapes
+replacement text, so a literal `<` appears as text in the browser.
+
+```rust
+let page = body.remove_html(".draft")?.replace_html_text("h1", "Rattle <Workers> & friends")?;
+Ok(Response::stream(200, "text/html; charset=utf-8", page))
+```
+
+Each call consumes an unread stream and returns another one. The HTML stays
+in the host. The two operations expect UTF-8 and do not sanitize the rest of the page.
 
 ### Stream an R2 download
 
