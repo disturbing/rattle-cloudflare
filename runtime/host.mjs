@@ -766,20 +766,22 @@ function link(module) {
   // A module of `rattle build --target wasm32`. The host gives it its memory and answers it by number: all system calls come
   // through one import. The build notes how many pages it starts with, the name of its entry, and whether memory is all
   // that it can change.
-  function linkOwn({ pages, entry, reusable }) {
+  function linkOwn({ pages, entry, reusable, compact }) {
     memory = new WebAssembly.Memory({ initial: pages, maximum: MOST_PAGES });
     // Pages from here on are the program's to map. They are zero: nothing ran before, or `giveBack` cleared them.
-    let end = pages;
+    let end = pages * PAGE;
     const map = (size) => {
-      // The heap wants its segments aligned, and maps several times as much to get one that isn't.
-      const start = size > SEGMENT_PAGES * PAGE / 2 ? Math.ceil(end / SEGMENT_PAGES) * SEGMENT_PAGES : end;
-      const next = start + Math.ceil(size / PAGE), have = memory.buffer.byteLength / PAGE;
+      // The single-thread allocator needs consecutive byte ranges, including
+      // across small requests. The standard allocator needs aligned segments.
+      const segment = SEGMENT_PAGES * PAGE;
+      const start = !compact && size > segment / 2 ? Math.ceil(end / segment) * segment : end;
+      const next = Math.ceil((start + size) / PAGE), have = memory.buffer.byteLength / PAGE;
       if (next > MOST_PAGES) return 0n;
       if (next > have) {
         try { memory.grow(next - have); } catch { return 0n; }
       }
-      end = next;
-      return BigInt(start * PAGE);
+      end = compact ? start + size : next * PAGE;
+      return BigInt(start);
     };
     // Their numbers on x86-64 Linux.
     const numbered = {
@@ -809,7 +811,7 @@ function link(module) {
       globals: [],
       reusable,
       start: WebAssembly.promising(exports[entry]),
-      begin(next) { state = next; pending = new Uint8Array(0); reply = null; end = pages; },
+      begin(next) { state = next; pending = new Uint8Array(0); reply = null; end = pages * PAGE; },
     };
   }
 }

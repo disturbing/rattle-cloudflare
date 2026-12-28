@@ -17,23 +17,31 @@ export const cache = process.env.RATTLE_CLOUDFLARE_CACHE ?? join(homedir(), '.ca
 export const executable = (home) => join(home, 'bin', process.platform === 'win32' ? 'rattle.exe' : 'rattle');
 
 // The native build and long-lived compiler must use the same interfaces in dependency order.
-export function wasmCrates(home, worker) {
+export function wasmCrates(home, worker, compact = false) {
   const names = ['core', 'os', 'access', 'global', 'alloc', 'heap', 'std'];
   const prebuilt = existsSync(join(home, 'lib/wasm32/std.rti'));
   let below = '';
   const crates = names.map((name) => {
+    // Build both from source for the program target. A wasm32-library
+    // object has a different ABI and cannot be linked into an application.
+    if (compact && name === 'heap') return `heap=${join(home, 'library/heap/src/lib.wasm32-library.rt')},core,os,access,alloc`;
+    if (compact && name === 'std') return `std=${join(home, 'library/std/src/lib.rt')},core,os,access,heap,global,alloc`;
     const path = prebuilt ? join(home, 'lib/wasm32', `${name}.rti`) : join(home, 'library', name, 'src/lib.rt') + below;
     below += `,${name}`;
     return `${name}=${path}`;
   });
-  return { names, args: ['--library-crates', names.join(), ...crates, `worker=${worker}${below}`] };
+  return { names, args: ['--library-crates', names.join(), ...crates, `worker=${worker},${names.join()}`] };
 }
 
-export async function toolchain() {
+export async function toolchain(compact = false) {
   const host = system ?? 'x86_64-linux';
   const { url, sha256, release = pins.release } = pins.archives[host];
   const name = `rattle-${release}-${host}`;
-  const home = join(cache, name);
+  // Older cached releases contain only the precompiled interfaces. Keep them
+  // intact for running builds and install the sources alongside if requested.
+  const base = join(cache, name);
+  const home = compact && existsSync(base) && !existsSync(join(base, 'library/std/src/lib.rt'))
+    ? join(cache, name + '-sources') : base;
   if (existsSync(home)) return home;
   mkdirSync(cache, { recursive: true });
   // Everything is made in a private folder and renamed at the end, so a cache is whole or absent.
@@ -46,7 +54,7 @@ export async function toolchain() {
     const found = createHash('sha256').update(bytes).digest('hex');
     if (found !== sha256) throw new Error(`${url}: SHA-256 is ${found}, expected ${sha256}`);
     // The rest is for proofs and for other targets, and more than half of it all.
-    const wanted = ['bin', 'lib/wasm32', 'BUILD-INFO', 'LICENSE', 'NOTICE', 'notices'].map((part) => `${name}/${part}`);
+    const wanted = ['bin', 'lib/wasm32', 'library/std', 'library/heap', 'BUILD-INFO', 'LICENSE', 'NOTICE', 'notices'].map((part) => `${name}/${part}`);
     // Give Windows tar a seekable ZIP so it can read the central directory, including the first entries.
     const zip = url.endsWith('.zip') ? join(work, 'toolchain.zip') : undefined;
     if (zip) writeFileSync(zip, bytes);
