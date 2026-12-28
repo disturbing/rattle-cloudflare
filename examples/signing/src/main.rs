@@ -2,6 +2,8 @@
 use std::time::UNIX_EPOCH;
 use worker::{Error, Json, Request, Response, crypto, fetch_manual, serve, variable};
 
+mod webhook;
+
 fn main() {
     serve(handle);
 }
@@ -10,10 +12,7 @@ fn handle(request: Request) -> Response {
     if request.method != "POST" || request.path() != "/webhook" {
         return Response::text(404, "no such page");
     }
-    match receive(&request) {
-        Ok(reply) => reply,
-        Err(_) => Response::text(500, "webhook processing failed"),
-    }
+    webhook::receive(&request.body, signature(&request))
 }
 
 // Reject missing, duplicate, truncated and malformed headers before verification.
@@ -42,14 +41,7 @@ fn signature(request: &Request) -> Option<Vec<u8>> {
     found
 }
 
-fn receive(request: &Request) -> Result<Response, Error> {
-    let Some(mac) = signature(request) else {
-        return Ok(Response::text(401, "invalid signature"));
-    };
-    if !crypto::verify_hmac_sha256("WEBHOOK_SECRET", &request.body, &mac)? {
-        return Ok(Response::text(401, "invalid signature"));
-    }
-
+fn lookup_app() -> Result<Response, Error> {
     // Use a fixed endpoint and do not forward the bearer token through redirects.
     let mut app = Request::get("https://api.github.com/app");
     app.headers.push((String::from("user-agent"), String::from("rattle-cloudflare")));

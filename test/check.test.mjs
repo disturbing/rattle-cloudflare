@@ -212,6 +212,23 @@ test('proves the response status rule and refuses a planted 500', proves, (t) =>
   isRefused(check(made), 'src/handler.rt:', "the rule `status_code` isn't proved", 'Response::text(500,');
 });
 
+test('proves webhook status rules and refuses to accept a missing signature', proves, (t) => {
+  const made = folder(t, {});
+  cpSync(join(repository, 'examples/signing/src'), join(made, 'src'), { recursive: true });
+  const { status, stdout, stderr } = check(made);
+  assert.equal(status, 0, stderr);
+  for (const rule of ['missing', 'rejected', 'unavailable', 'accepted']) {
+    assert.ok(stdout.includes(`ensures ${rule} {`), stdout);
+  }
+
+  const file = join(made, 'src/webhook.rt');
+  const source = readFileSync(file, 'utf8');
+  const broken = source.replace('None => respond(Ok(false))', 'None => respond(Ok(true))');
+  assert.notEqual(broken, source);
+  writeFileSync(file, broken);
+  isRefused(check(made), 'src/webhook.rt:', "the rule `missing` isn't proved");
+});
+
 test('proves rules, and refuses a false one', proves, (t) => {
   const { status, stdout, stderr } = check(repository, ['examples/rules/src/main.rs']);
   assert.equal(status, 0, stderr);

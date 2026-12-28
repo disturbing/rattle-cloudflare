@@ -89,8 +89,15 @@ npm run build:kv-json              # or build:chat, build:rpc, etc.
 npm run build:fixtures             # isolated bundles for panic and reuse tests
 node --test test/worker.test.mjs   # one suite after building its fixture
 npm test                           # rebuild all eight examples and run the tests
-npm run deploy:check               # bundle every example without uploading
+npm run build:pool                 # test-only services and unoptimized storage
+npm run test:pool                  # run compiled Workers with local bindings
+npm run deploy:check               # bundle the eight examples without uploading
 ```
+
+After building, use `npm run test:pool -- --project platform` for Workflows or
+`npm run test:pool -- --project storage` for D1, R2 and KV. The [testing guide](docs/testing.md)
+includes Docker instructions for PostgreSQL and Containers, a coverage map and
+the difference between a runtime assertion and a source proof.
 
 Use local fixtures, private temporary directories and ephemeral ports for tests.
 Wait for readiness signals and repeat new tests in parallel before review.
@@ -99,7 +106,7 @@ Keep generated builds, real account IDs and credentials out of commits.
 For proof changes, follow the [proof setup](docs/guide.md#prove-it-optional)
 and run `npm run check:examples`. It proves the eight standard example entry
 points, the two optional services, the isolated version handler, the project
-template and the Rattle benchmark. KV and RPC use `src/checked.rs`
+template, the Rattle benchmark and the services and signing fixtures. KV and RPC use `src/checked.rs`
 for normal builds. Only `npm run build:fixtures` compiles their intentionally
 panicking `src/main.rs` wrappers into `test/build`. The refusal tests verify
 that neither wrapper can pass a proof. The signing fixture in `test/signing`

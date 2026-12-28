@@ -90,7 +90,7 @@ npx wrangler deploy
 **Early preview.** APIs may change. [Source checks](docs/guide.md#prove-it-optional)
 cover the Rattle handlers in all ten examples using a model of event delivery.
 The [proof coverage table](docs/guide.md#what-the-verdict-covers) explains why the WebAssembly output and JavaScript host remain unproved.
-See [binding coverage](docs/guide.md#what-is-covered) and [benchmarks](docs/performance.md).
+[Run the Workers pool tests](docs/testing.md) · [Binding coverage](docs/guide.md#what-is-covered) · [Benchmarks](docs/performance.md)
 
 ## Roadmap
 

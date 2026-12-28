@@ -143,3 +143,14 @@ and the rules example. G-005 extends these checks to event handlers.
 - [x] [Wake the oldest waiter or everyone](examples/events/src/main.rs) on the same object and topic.
 - [x] Remove disconnected requests, abort listeners and timers.
 - [x] [Exercise concurrency, timeout and disconnects in workerd](test/signals.test.mjs) using queue state and a real HTTP connection.
+
+## G-014: Test compiled Workers with Cloudflare’s Vitest pool
+- status: done
+- group: Developer tools
+- scope: test/pool, test/docker, test/services, runtime/host.mjs, examples/signing, docs
+
+- [x] Run [all ten examples](docs/testing.md) across the local and Docker suites in CI.
+- [x] Check [Workflow replay, retry and rollback](test/pool/platform/workflows.test.mjs) and inspect [D1, KV and R2 state](test/pool/storage).
+- [x] Preserve [WebSocket close attachments after hibernation](test/pool/chat/chat.test.mjs).
+- [x] Prove [webhook response rules](examples/signing/src/webhook.rt) and test the parser and Web Crypto in workerd.
+- [x] Compare [development and optimized Wasm](test/pool/optimizer) and document [upstream verification work](docs/verified-wasm.md).

@@ -11,29 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 
 const build = fileURLToPath(new URL('../examples/platform/build/', import.meta.url));
-const standIns = `
-  import { RpcTarget, WorkerEntrypoint } from 'cloudflare:workers';
-  class Gateway extends RpcTarget {
-    constructor(id) { super(); this.id = id; }
-    getUrl(provider) { return 'https://gateway.example/' + this.id + '/' + provider; }
-    run(request) { return Response.json({ via: this.id, provider: request.provider }); }
-  }
-  export class Ai extends WorkerEntrypoint {
-    run(model, input, options) {
-      if (input.stream) return new Response('data: one\\n\\ndata: two\\n\\n').body;
-      return { model, input, options, big: 12345678901234567890n, nothing: undefined };
-    }
-    gateway(id) { return new Gateway(id); }
-    reverse(bytes) { return new Uint8Array(bytes).reverse(); }
-  }
-  export class Tenants extends WorkerEntrypoint {
-    get(name) { return new Tenant(name); }
-  }
-  class Tenant extends RpcTarget {
-    constructor(name) { super(); this.name = name; }
-    fetch(url) { return new Response('tenant ' + this.name + ' got ' + url); }
-  }
-  export default { fetch: (request) => new Response('asset ' + new URL(request.url).pathname) };`;
+const standIns = fileURLToPath(new URL('./pool/bindings/stand-ins.mjs', import.meta.url));
 const slow = Promise.withResolvers();
 let worker, seen, main, folder;
 
@@ -95,7 +73,7 @@ before(async () => {
     }, {
       name: 'producer', modules: true, compatibilityDate: '2026-12-17', streamingTails: ['main'],
       script: 'export default { fetch: () => new Response("produced") };',
-    }, { name: 'stand-ins', modules: true, script: standIns, tails: ['main'], compatibilityDate: '2026-12-17' }],
+    }, { name: 'stand-ins', modules: true, scriptPath: standIns, tails: ['main'], compatibilityDate: '2026-12-17' }],
   }));
   await worker.ready;
   seen = await worker.getKVNamespace('SEEN', 'main');

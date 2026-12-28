@@ -1,0 +1,30 @@
+#![dialect(Rust)]
+
+use worker::{Error, Response, crypto};
+
+/// The parser supplies None for an absent or malformed signature.
+pub fn receive(body: &[u8], signature: Option<Vec<u8>>) -> Response
+    ensures missing { signature ≡ None → result.status ≡ 401 }
+{
+    match signature {
+        None => respond(Ok(false)),
+        Some(mac) => respond(crypto::verify_hmac_sha256("WEBHOOK_SECRET", body, &mac)),
+    }
+}
+
+/// Only a positive verdict can lead to a 200. A host error is a separate case.
+fn respond(verification: Result<bool, Error>) -> Response
+    ensures rejected { verification ≡ Ok false → result.status ≡ 401 }
+    ensures unavailable { (error : _) → verification ≡ Err error → result.status ≡ 500 }
+    ensures accepted { result.status ≡ 200 → verification ≡ Ok true }
+{
+    let lookup = match verification {
+        Ok(false) => return Response::text(401, "invalid signature"),
+        Ok(true) => crate::lookup_app(),
+        Err(error) => Err(error),
+    };
+    match lookup {
+        Ok(reply) => reply,
+        Err(_) => Response::text(500, "webhook processing failed"),
+    }
+}

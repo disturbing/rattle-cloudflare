@@ -539,7 +539,10 @@ Object.assign(operations, {
     socketOf(state, id).close(Number(text(code)), text(reason));
     return [OK, []];
   },
-  27: async (state, [id]) => [OK, [kept(socketOf(state, id)).data]],
+  27: async (state, [id]) => {
+    const attachment = state.closedSocket?.id === text(id) ? state.closedSocket : kept(socketOf(state, id));
+    return [OK, [attachment.data]];
+  },
   28: async (state, [id, data]) => {
     keep(socketOf(state, id), text(id), data);
     return [OK, []];
@@ -1141,6 +1144,15 @@ export const createEntrypoint = (module, name) => {
   return Entrypoint;
 };
 
+// A closed socket may already be absent from getWebSockets(). Keep its
+// attachment readable by the close handler without treating it as live.
+function socketClosed(module, object, socket, code, reason) {
+  const closedSocket = kept(socket);
+  const state = object[STATE](async () => ['close', closedSocket.id, String(code), reason]);
+  state.closedSocket = closedSocket;
+  return run(module, state);
+}
+
 /** The class of a Durable Object, whose handlers the program has under this name. */
 export const createObject = (module, name) => class extends DurableObject {
   constructor(context, env) {
@@ -1171,12 +1183,12 @@ export const createObject = (module, name) => class extends DurableObject {
   }
 
   async webSocketClose(socket, code, reason) {
-    await run(module, this[STATE](async () => ['close', kept(socket).id, String(code), reason]));
+    await socketClosed(module, this, socket, code, reason);
     // Older compatibility dates leave it to us to answer the other side's close. A code such as 1006 can't be sent.
     try { socket.close(code, reason); } catch { socket.close(); }
   }
 
   webSocketError(socket) {
-    return run(module, this[STATE](async () => ['close', kept(socket).id, '1006', 'the connection failed']));
+    return socketClosed(module, this, socket, 1006, 'the connection failed');
   }
 };
