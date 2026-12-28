@@ -19,11 +19,11 @@ test('every place that states the minimum workerd agrees', () => {
   assert.ok(read('../README.md').includes(`**${minimum}**`));
 });
 
-test('the minimum workerd serves a request that suspends', async (t) => {
+async function minimumWorker(t, build) {
   const folder = mkdtempSync(join(tmpdir(), 'rattle-cloudflare-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const modules = ['shim.mjs', 'host.mjs', 'app.wasm'];
-  for (const name of modules) copyFileSync(new URL(`../examples/kv-json/build/${name}`, import.meta.url), join(folder, name));
+  for (const name of modules) copyFileSync(new URL(`${build}${name}`, import.meta.url), join(folder, name));
   const list = modules.map((name) => `(name = "${name}", ${name.endsWith('.wasm') ? 'wasm' : 'esModule'} = embed "${name}")`);
   writeFileSync(join(folder, 'config.capnp'), `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
@@ -45,6 +45,21 @@ const config :Workerd.Config = (
       if (message.event === 'listen') resolve(message.port);
     });
   });
-  const reply = await fetch(`http://127.0.0.1:${port}/nowhere`);
+  return `http://127.0.0.1:${port}`;
+}
+
+test('the minimum workerd serves a request that suspends', async (t) => {
+  const base = await minimumWorker(t, '../examples/kv-json/build/');
+  const reply = await fetch(base + '/nowhere');
   assert.deepEqual([reply.status, await reply.json()], [404, { error: 'no such page' }]);
+});
+
+test('JWT encoding works across chunk boundaries on the minimum workerd', async t => {
+  const base = await minimumWorker(t, './build/signing/');
+  for (const length of [0, 1, 2, 3, 12289]) {
+    const body = Buffer.alloc(length, 0xfb);
+    const reply = await fetch(base + '/encode', { method: 'POST', body });
+    assert.equal(reply.status, 200);
+    assert.equal(await reply.text(), body.toString('base64url'));
+  }
 });

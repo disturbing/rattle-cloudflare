@@ -23,6 +23,7 @@ imitation of the service. **Untested** should work by its documentation, but nob
 | Bindings and calls | How | Tested |
 |---|---|---|
 | KV, R2, D1, queues, Durable Objects, service bindings, variables, secrets | `Kv`, `R2`, `D1`, `Queue`, `DurableObjects`, `Service`, `variable` | workerd, live |
+| [Web Crypto](#sign-and-verify-with-web-crypto) | SHA-256, HMAC-SHA-256 and RS256 via `worker::crypto` | workerd, GitHub API stand-in |
 | Streaming HTMLRewriter | [`Stream::remove_html`, `Stream::replace_html_text`](#rewrite-html-as-it-streams) | workerd |
 | Streamed R2 downloads | [`R2::get_streamed`](#stream-an-r2-download) | workerd |
 | Workflows | `Workflows` starts and asks; `Steps` does steps, retries, sleeps, waits for events | workerd, live |
@@ -163,6 +164,56 @@ The module receives no parent bindings and its global outbound access is
 disabled. Only pass the request fields it needs. The [platform example](../examples/platform/src/main.rs)
 uses fixed source and sends just the body to `/child`. Its workerd test checks
 the response bytes, status, headers and absence of the parent's KV binding.
+
+### Sign and verify with Web Crypto
+
+The [signing example](../examples/signing/src/main.rs) accepts `POST /webhook`.
+It checks the raw body against GitHub's `X-Hub-Signature-256` header before
+creating a short-lived [GitHub App JWT](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/obtaining-a-json-web-token-jwt-for-a-github-app).
+It uses the token once for `GET https://api.github.com/app`, refuses redirects
+and returns only `verified` on success. It never sends the token or GitHub's
+reply back to the caller.
+
+Try it locally without an account or credentials from the repository root.
+
+```sh
+npm run build:signing
+node bin/rattle-cloudflare.mjs build test/signing/main.rs --out test/build/signing
+node --test test/signing.test.mjs
+```
+
+The tests use GitHub's [published webhook example](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries),
+generate disposable RSA keys, and intercept outbound requests. The separate
+`test/signing` fixture exposes test operations. Only deploy the example in
+`examples/signing`.
+
+| Function in `worker::crypto` | Result on success |
+| --- | --- |
+| `sha256(data)` | 32 digest bytes |
+| `hmac_sha256(secret, data)` | 32 MAC bytes using the UTF-8 secret |
+| `verify_hmac_sha256(secret, data, signature)` | Boolean from Web Crypto verification of a raw MAC |
+| `sign_rs256(secret, data)` | Raw RSA signature with SHA-256 |
+| `base64url(data)` | URL-safe text without padding for JWT parts |
+
+Pass a binding name as `secret`. The host imports each key as non-extractable
+with only the needed permission. Keep binding names fixed in trusted code.
+[Web Crypto](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/)
+handles signing and verification. Invalid signatures return `Ok(false)`.
+Configuration and key import failures return `Err`.
+
+For your own GitHub App, set `GITHUB_CLIENT_ID` to its client ID and store
+`WEBHOOK_SECRET` and `GITHUB_PRIVATE_KEY` as Worker secrets. The RSA private key
+must be an unencrypted PKCS#8 PEM with real line breaks. If the downloaded PEM
+starts with `BEGIN RSA PRIVATE KEY`, convert it locally. This command sends
+the converted key directly to Wrangler for the configured Worker.
+
+```sh
+openssl pkcs8 -topk8 -nocrypt -in /secure/path/app.pem | npx wrangler secret put GITHUB_PRIVATE_KEY --config examples/signing/wrangler.jsonc
+```
+
+Keep key files outside the repository. Never log authorization headers, tokens,
+or secret values. Signature validation alone allows replay. Before adding
+side effects, deduplicate webhook deliveries and authorize the requested action.
 
 ### Roll back a Workflow step
 
@@ -371,7 +422,7 @@ ensures status_code { result.status ≡ 200 ⊎ result.status ≡ 404 }
 
 Run `npm run check:examples` from the repository root. The checker runs on
 the same Rattle sources as the normal builds of KV, rules, storage, events,
-chat, platform, RPC, PostgreSQL and Containers. It also checks the starter,
+chat, platform, RPC, signing, PostgreSQL and Containers. It also checks the starter,
 the isolated version handler and the Rattle benchmark. The two intentional failures
 live only in the KV and RPC test wrappers. CI checks that the prover rejects
 both. A successful check covers the source and its stated contracts. It

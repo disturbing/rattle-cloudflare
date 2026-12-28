@@ -2,6 +2,7 @@
 //! Calls block; the host suspends the program while it waits. `runtime/host.mjs` has the format.
 
 mod bindings;
+pub mod crypto;
 mod d1;
 mod dispatch;
 mod events;

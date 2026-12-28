@@ -78,6 +78,7 @@ npx wrangler deploy
 | Build | Start with |
 | --- | --- |
 | A JSON API | [KV reads and writes](examples/kv-json/src/users.rs) · [R2 and D1](examples/storage/src/main.rs) |
+| A GitHub App | [Verify webhooks and sign JWTs](examples/signing/src/main.rs) · [Web Crypto guide](docs/guide.md#sign-and-verify-with-web-crypto) |
 | A background job | [Cron and queues](examples/events/src/main.rs) · [Workflows](examples/platform/src/main.rs) |
 | A chat room | [WebSockets and Durable Objects](examples/chat/src/main.rs) |
 | A service for other Workers | [RPC methods](examples/rpc/src/handlers.rs) |
@@ -86,7 +87,7 @@ npx wrangler deploy
 | A function with a checked contract | [Rules](examples/rules/src/limits.rt) · [Proof guide](docs/guide.md#prove-it-optional) |
 
 **Early preview.** APIs may change. [Source checks](docs/guide.md#prove-it-optional)
-cover the Rattle handlers in all nine examples using a model of event delivery.
+cover the Rattle handlers in all ten examples using a model of event delivery.
 The WebAssembly output and JavaScript host are unproved.
 See [binding coverage](docs/guide.md#what-is-covered) and [benchmarks](docs/performance.md).
 

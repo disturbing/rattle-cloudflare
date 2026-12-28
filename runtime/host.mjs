@@ -257,6 +257,58 @@ function socketOf(state, id) {
 const keep = (socket, id, data) => socket.serializeAttachment({ id, data });
 const kept = (socket) => socket.deserializeAttachment();
 
+// Resolve secret names on each call. Never put provider errors, key material or
+// user-supplied binding names into replies, even when PEM parsing fails.
+function secret(env, name) {
+  const key = text(name);
+  const value = Object.hasOwn(env, key) ? env[key] : undefined;
+  if (typeof value !== 'string' || !value.length) throw new Error('missing signing secret');
+  return value;
+}
+
+async function hmac({ env }, [name, data, signature], verify) {
+  const value = secret(env, name);
+  try {
+    const key = await crypto.subtle.importKey('raw', encoder.encode(value),
+      { name: 'HMAC', hash: 'SHA-256' }, false, [verify ? 'verify' : 'sign']);
+    if (verify) {
+      const valid = signature.length === 32 && await crypto.subtle.verify('HMAC', key, signature, data);
+      return [valid ? OK : ABSENT, []];
+    }
+    return [OK, [new Uint8Array(await crypto.subtle.sign('HMAC', key, data))]];
+  } catch {
+    throw new Error('HMAC-SHA-256 operation failed');
+  }
+}
+
+async function signRs256({ env }, [name, data]) {
+  const pem = secret(env, name).trim();
+  if (pem.startsWith('-----BEGIN RSA PRIVATE KEY-----')) {
+    throw new Error('PKCS#1 key refused, expected PKCS#8 PEM');
+  }
+  const match = /^-----BEGIN PRIVATE KEY-----\r?\n([A-Za-z0-9+/=\r\n]+)\r?\n-----END PRIVATE KEY-----$/.exec(pem);
+  if (!match) throw new Error('expected unencrypted PKCS#8 PEM');
+  try {
+    const der = Uint8Array.from(atob(match[1]), c => c.charCodeAt(0));
+    const algorithm = 'RSASSA-PKCS1-v1_5';
+    const key = await crypto.subtle.importKey('pkcs8', der, { name: algorithm, hash: 'SHA-256' }, false, ['sign']);
+    return [OK, [new Uint8Array(await crypto.subtle.sign(algorithm, key, data))]];
+  } catch {
+    throw new Error('RS256 signing failed, check the PKCS#8 RSA key');
+  }
+}
+
+// The minimum workerd predates Uint8Array.toBase64. Keep spread calls bounded
+// and encode whole triples so padding occurs only in the final chunk.
+function base64url(data) {
+  const chunk = 3 * 4096;
+  let encoded = '';
+  for (let i = 0; i < data.length; i += chunk) {
+    encoded += btoa(String.fromCharCode(...data.subarray(i, i + chunk)));
+  }
+  return encoded.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+
 // Each takes the call's fields, and gives the reply's status and fields.
 const operations = {
   // The event that the program was started for: its kind, then what that kind has.
@@ -657,6 +709,11 @@ Object.assign(operations, {
     }
     return [OK, []];
   },
+  59: async (_, [data]) => [OK, [new Uint8Array(await crypto.subtle.digest('SHA-256', data))]],
+  60: (state, fields) => hmac(state, fields, false),
+  61: (state, fields) => hmac(state, fields, true),
+  62: signRs256,
+  63: (_, [data]) => [OK, [base64url(data)]],
   // Read one field on demand. Keep incoming metadata off the outgoing request and its headers.
   53: async ({ request }, [name]) => {
     const cf = request?.cf, key = text(name);
