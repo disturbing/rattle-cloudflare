@@ -77,7 +77,7 @@ async function keepEntry(bytes, entry) {
   }
 }
 
-const usage = 'usage: rattle-cloudflare init FOLDER\n       rattle-cloudflare dev [WRANGLER OPTION]...\n       rattle-cloudflare build [ROOT.rs] [--out DIR] [--object CLASS]... [--workflow CLASS]... [--no-optimize]\n       rattle-cloudflare check [ROOT.rs] [--rattle FOLDER] [--explain]';
+const usage = 'usage: rattle-cloudflare init FOLDER\n       rattle-cloudflare dev [WRANGLER OPTION]...\n       rattle-cloudflare build [ROOT.rs] [--out DIR] [--object CLASS]... [--workflow CLASS]... [--no-optimize] [--compact-heap]\n       rattle-cloudflare check [ROOT.rs] [--rattle FOLDER] [--explain]';
 const here = dirname(dirname(fileURLToPath(import.meta.url)));
 // The features that workerd has and that the backend emits. Not --all-features, which writes encodings V8 refuses.
 const features = ['bulk-memory', 'bulk-memory-opt', 'sign-ext', 'mutable-globals', 'nontrapping-float-to-int',
@@ -168,6 +168,7 @@ const { values, positionals } = parseArgs({
     // An option of earlier versions. Only what is the size now is taken.
     'stack-size': { type: 'string', default: '1048576' },
     // `wrangler dev` builds after every change, where a short wait matters more than speed or size.
+    'compact-heap': { type: 'boolean', default: false },
     optimize: { type: 'boolean', default: process.env.WRANGLER_COMMAND !== 'dev' },
   },
 });
@@ -198,19 +199,23 @@ if (unchecked.length > 0) {
 }
 const raw = join(out, 'raw.wasm'), final = join(out, 'app.wasm');
 // Only development builds can use the compiler started by `dev`.
-const quick = !values.optimize && process.env.WRANGLER_COMMAND === 'dev' ? await askSession(root) : undefined;
+const compact = values['compact-heap'];
+const quick = !compact && !values.optimize && process.env.WRANGLER_COMMAND === 'dev' ? await askSession(root) : undefined;
 if (quick?.message) refuse(quick.message);
 if (quick?.module) {
   writeFileSync(raw, quick.module);
 } else {
-  const home = own ? resolve(own) : await toolchain();
+  const home = own ? resolve(own) : await toolchain(compact);
+  if (compact && !existsSync(join(home, 'library/heap/src/lib.wasm32-library.rt'))) {
+    refuse('error: --compact-heap needs the compiler release with library sources.\n');
+  }
   const level = values.optimize ? '-O3' : '';
   if (native) {
     const compiler = executable(home);
-    const { args, names } = wasmCrates(home, join(here, 'worker/src/lib.rs'));
+    const { args, names } = wasmCrates(home, join(here, 'worker/src/lib.rs'), compact);
     const version = createHash('sha256').update(own ? readFileSync(compiler) : basename(home)).digest('hex').slice(0, 32);
     compile(compiler, ['build', '--unproved', '--target', 'wasm32', ...(level ? [level] : []), '--crate-name', 'app', '--output', raw,
-      ...args, `app=${root},${names.join()},worker`], { ...process.env, RATTLE_CACHE: join(cache, 'own-library', version) });
+      ...args, `app=${root},${names.join()},worker`], { ...process.env, RATTLE_CACHE: join(cache, 'own-library', compact ? version + '-compact' : version) });
   } else {
     // On Linux, what the container writes belongs to its user, and nobody else may read the module.
     const user = process.platform === 'linux' ? ['--user', `${process.getuid()}:${process.getgid()}`] : [];
@@ -218,7 +223,7 @@ if (quick?.module) {
     compile('docker', ['run', '--rm', '--platform', 'linux/amd64', '--network', 'none', ...user,
       '-v', `${home}:/compiler:ro`, '-v', `${here}/bin:/tool:ro`, '-v', `${here}/worker:/worker:ro`,
       '-v', `${dirname(root)}:/app:ro`, '-v', `${out}:/out`, pins.image,
-      'bash', '/tool/compile.sh', '/compiler', '/worker/src/lib.rs', `/app/${basename(root)}`, '/out', '/tmp/library', level]);
+      'bash', '/tool/compile.sh', '/compiler', '/worker/src/lib.rs', `/app/${basename(root)}`, '/out', '/tmp/library', level, compact ? 'compact' : 'standard']);
   }
 }
 // Only `rattle build` has the host make the memory. Its functions are f0, f1 and so on.
@@ -234,7 +239,7 @@ if (values.optimize) {
 }
 rmSync(raw);
 const state = values.optimize ? await exportState(readFileSync(final)) : null;
-if (entry) writeFileSync(final, annotate(readFileSync(final), { pages, entry, reusable: state?.isMemoryOnly ?? false }));
+if (entry) writeFileSync(final, annotate(readFileSync(final), { pages, entry, ...(compact ? { compact: true } : {}), reusable: state?.isMemoryOnly ?? false }));
 else if (state) writeFileSync(final, state.bytes);
 if (!WebAssembly.validate(readFileSync(final))) throw new Error('the module that was built is not valid');
 copyFileSync(join(here, 'runtime/host.mjs'), join(out, 'host.mjs'));

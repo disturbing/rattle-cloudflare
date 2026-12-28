@@ -96,3 +96,23 @@ To use another compiler than the pinned one, name its folder in `RATTLE_CLOUDFLA
 `rattle-cloudflare build src/main.rs --out build` writes `app.wasm`, `host.mjs` and `shim.mjs`. Point `main` in `wrangler.jsonc` at
 `build/shim.mjs`, and `wrangler dev` and `wrangler deploy` work as for any Worker. The template has Wrangler run the build itself, through
 `build.command`. For `wrangler dev` the module isn't optimized, so it builds faster and is larger and slower.
+
+### Try a smaller heap
+
+For an optimized build, add `--compact-heap` to the build command.
+
+```sh
+node bin/rattle-cloudflare.mjs build examples/kv-json/src/checked.rs --out build --compact-heap
+```
+
+This experimental option builds the single-thread allocator and standard
+library from the pinned release's sources for a regular Wasm program. It uses
+consecutive allocations inside the instance. The host still clears memory
+and restores the initial data before reuse. The compiler's proof for the
+standard heap **does not cover this allocator**. The source checker continues
+to use the standard model.
+
+Use the default heap for incremental development. A compact build bypasses the
+warm session and has a separate library cache. An older installation may need
+one more verified download for the sources. Compare both builds on your own
+inputs before deploying. See the [paired benchmark](bench/README.md#compact-heap).

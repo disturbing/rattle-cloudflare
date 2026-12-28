@@ -4,10 +4,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 bin=$PWD/../node_modules/.bin
+compact=''
+if [[ ${1:-} == --compact-heap ]]; then compact=1; shift; fi
 export WASMOPT=$bin/wasm-opt WRANGLER_SEND_METRICS=false CI=1
 for language in "${@:-javascript rattle rust go python}"; do for name in $language; do
   case $name in
-    rattle) node ../bin/rattle-cloudflare.mjs build rattle/src/main.rs --out rattle/build ;;
+    rattle) node ../bin/rattle-cloudflare.mjs build rattle/src/main.rs --out rattle/build ${compact:+--compact-heap} ;;
     rust) (cd rust && worker-build --release) ;;
     go) (cd go && go run github.com/syumai/workers-go/cmd/workers-assets-gen@v0.36.0 -mode=tinygo -o build &&
       tinygo build -o build/app.wasm -target wasm -no-debug -opt 2 .) ;;

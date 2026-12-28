@@ -1,0 +1,26 @@
+name: Compare Worker heaps
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+      - run: npm ci
+      - name: Compare both builds and check all five answers
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          bash bench/build.sh rattle
+          mkdir bench/standard
+          mv bench/rattle/dist bench/standard/
+          bash bench/build.sh --compact-heap rattle
+          node bench/run.mjs --startup --rounds 19 --save comparison.json standard rattle
+          cat comparison.json
