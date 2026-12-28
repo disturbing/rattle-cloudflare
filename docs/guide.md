@@ -230,7 +230,7 @@ which paths get each one and what the client receives after the host runs.
 - **It covers the source,** not the Wasm file, `wasm-opt` or the host. It reads the library as x86-64 programs use it. WebAssembly has its own
   version of one part, `mul_add` for floats, which `sin`, `exp` and others use, and no proof covers that. It doesn't cover running out of stack, memory or time either.
 - **Each pass lists what it assumes,** such as the simple stand-in that it uses for `serve`.
-- **Use `serve` for checked Workers.** You can construct [owned JSON values](../worker/src/json_value.rs) with
+- **Check JSON conversions.** You can construct [owned JSON values](../worker/src/json_value.rs) with
   `Json::text`, `Json::int` and `Json::object`, then inspect them with `get`, `at`, `as_text` and `as_bool`.
   Handle `None` for missing keys, out-of-range indices and unexpected types. For example, `value.as_text().unwrap_or("missing")`
   supplies a fallback when the value is a number.
@@ -238,7 +238,12 @@ which paths get each one and what the client receives after the host runs.
   Handle conversion failures from `as_i64()` and errors from `Binding` calls. For example,
   `reply.unwrap_or(Json::Null).write()` can serialize a fallback if the host fails.
   The proof checks source safety for every host reply. It leaves JSON conformance and service behavior to tests.
-- **Event dispatch** through `Worker::new()` still has no proof.
+- **Check event handlers** with `Worker::new().fetch(handle).queue(consume).run()`.
+  The [proof model](../check/serve.rs) calls each of `fetch`, `fetch_streamed`, `scheduled`, `queue`,
+  `email` and `tail` separately with arbitrary event data. It shares the [input decoders](../worker/src/incoming.rs)
+  with the real Worker. The model checks the handlers even if a later registration replaces one.
+  Runtime dispatch, ordering and invoking deferred callbacks remain outside the proof.
+  Durable Object, Workflow and RPC registrations are unsupported and fail the check.
 - **The first check takes about a minute,** and one after an edit 7 to 14 seconds.
 
 ## Good to know

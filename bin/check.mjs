@@ -17,7 +17,7 @@ const target = 'x86_64-linux';
 const library = ['core', 'os', 'access', 'global', 'alloc', 'heap', 'std'];
 // The modules of `worker` that have no proof. The verdict refuses a program that needs one of their functions.
 const unproved = {
-  events: '`Worker` and its handlers (`serve` has a stand-in)', later: '`wait_until`', objects: 'Durable Objects', rpc: 'methods for other Workers',
+  events: 'runtime event dispatch', later: '`wait_until`', objects: 'Durable Objects', rpc: 'methods for other Workers',
   sockets: 'WebSockets of Durable Objects', workflows: 'Workflows',
 };
 // Says for the whole crate that no function panics. It goes on the first line, so that the lines keep their numbers.
@@ -95,7 +95,7 @@ function proveWorker(steps, cache, key) {
     cpSync(join(here, 'worker/src'), join(work, 'src'), { recursive: true });
     cpSync(join(here, 'check/serve.rs'), join(work, 'src/serve.rs'));
     const root = readFileSync(join(work, 'src/lib.rs'), 'utf8');
-    const stated = root.replace(/^pub use events::\{(.*), serve\};$/m, 'pub use events::{$1}; mod serve; pub use serve::serve;');
+    const stated = root.replace('pub use events::{Worker, serve};', 'mod serve; pub use serve::{Worker, serve};');
     if (stated === root) stop("worker/src/lib.rs doesn't name `serve` as this command expects");
     rmSync(join(work, 'src/lib.rs'));
     writeFileSync(join(work, 'src/lib.rt'), marks + stated);
@@ -189,7 +189,7 @@ What is assumed:
 ${list([
     'Axioms: none. The verdict refuses a program that needs one.',
     'The host answers each `read` and `write` as Linux may: any bytes, any error, but never more bytes than were asked for. runtime/host.mjs has to keep to that, and nothing proves that it does.',
-    '`serve` is a stand-in (check/serve.rs) that takes one request, calls the handler and sends the answer. The real one also chooses among kinds of events and runs what `.then` and `written` keep. That code of `worker` isn\'t proved.',
+    '`serve` and `Worker::new()` use a stand-in (check/serve.rs). Each registered handler is checked independently with arbitrary input. Runtime dispatch, registration order and invoking callbacks after the response are outside the proof.',
     `Rattle ${release}: its front end, its logic, AnTT, and the recorded proofs of its library, which weren't checked again here.`,
   ])}
 

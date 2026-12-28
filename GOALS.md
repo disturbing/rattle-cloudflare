@@ -58,13 +58,12 @@ toolchain. Include JSON, primes, startup time and compressed module size.
 - [ ] Reduce CPU time on the standard JSON workload.
 
 ## G-005: Extend source proofs to more Workers
-- status: open
+- status: done
 - group: Source proofs
-- stage: later
 - scope: check, bin/check.mjs, worker/src, examples/rules
 
 - [x] Prove [owned JSON construction and lookups](worker/src/json_value.rs) and reject an unchecked conversion.
-- [ ] Cover handlers registered with `Worker::new()`.
+- [x] Check [fetch, streamed fetch, scheduled, queue, email and tail handlers](check/serve.rs) registered with `Worker::new()`.
 - [x] Check [JSON parsing, writing and binding calls](docs/guide.md#prove-it-optional) and reject an unchecked host result.
 - [x] Prove the [handler's response status](examples/rules/src/handler.rt) is 200 or 404 and reject a planted 500.
 
@@ -125,4 +124,4 @@ The pinned compiler builds the examples directly for wasm32.
 - scope: check, examples/rules
 
 [Source checks](docs/guide.md#prove-it-optional) cover simple `serve` handlers
-and the rules example. G-005 tracks the remaining proof work.
+and the rules example. G-005 extends these checks to event handlers.

@@ -158,9 +158,35 @@ fn handle(request: Request) -> Response {
   isRefused(check(made), 'src/main.rs:9: this `unwrap` can fail');
 });
 
+test('checks Worker registrations and refuses an unchecked queue access', proves, (t) => {
+  const handlers = `use worker::{Batch, Email, Error, Json, Request, Response, Scheduled, Stream, Worker};
+
+fn main() {
+    Worker::new().fetch(handle).scheduled(tick).queue(batch).email(mail).tail(trace).run();
+    Worker::new().fetch_streamed(stream).run();
+}
+
+fn handle(request: Request) -> Response { Response::text(200, request.path()) }
+fn stream(request: Request, _: Stream) -> Response { handle(request) }
+fn tick(_: Scheduled) -> Result<(), Error> { Ok(()) }
+fn batch(input: Batch) -> Result<(), Error> { Ok(()) }
+fn mail(_: Email) -> Result<(), Error> { Ok(()) }
+fn trace(_: Json) -> Result<(), Error> { Ok(()) }
+`;
+  const made = folder(t, { 'src/main.rs': handlers });
+  const { status, stdout, stderr } = check(made);
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /Axioms: none/);
+  assert.match(stdout, /Runtime dispatch, registration order/);
+  writeFileSync(join(made, 'src/main.rs'), handlers.replace('fn batch(input: Batch) -> Result<(), Error> {',
+    'fn batch(input: Batch) -> Result<(), Error> { input.messages[0].ack()?;'));
+  isRefused(check(made), 'this index can be out of bounds', 'input.messages[0]');
+});
+
 test('gives no verdict to a program that needs a part of `worker` with no proof', proves, (t) => {
-  const events = 'use worker::{Request, Response, Worker};\nfn main() { Worker::new().fetch(handle).run(); }\nfn handle(_: Request) -> Response { Response::text(200, "x") }\n';
-  isRefused(check(folder(t, { 'src/main.rs': events })), 'worker::events::impl-Worker::run');
+  const later = worker('1', 'fn job(_: Vec<u8>) -> Result<(), worker::Error> { Ok(()) }')
+    .replace('serve(handle);', 'worker::wait_until(job, Vec::new()); serve(handle);');
+  isRefused(check(folder(t, { 'src/main.rs': later })), 'worker::later::wait_until');
 });
 
 test('proves the response status rule and refuses a planted 500', proves, (t) => {
