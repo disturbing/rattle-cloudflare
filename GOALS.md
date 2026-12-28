@@ -123,3 +123,28 @@ The pinned compiler builds the examples directly for wasm32.
 
 [Source checks](docs/guide.md#prove-it-optional) cover simple `serve` handlers
 and the rules example. G-005 extends these checks to event handlers.
+
+## G-012: Sign and verify with Web Crypto
+- status: open
+- group: Worker APIs
+- scope: runtime/host.mjs, worker/src/crypto.rs, worker/src/lib.rs, examples/signing, test, docs/guide.md
+- why: A GitHub App has to sign a token with RSA and check a webhook's HMAC. A Worker in Rattle can do neither today.
+
+The host exposes no `crypto.subtle` call. Each call is a promise, and the host
+already lets Rattle code wait for one. Offer only these operations, not all of Web Crypto.
+
+- [ ] SHA-256, and HMAC-SHA-256 to sign and verify. Verify with `crypto.subtle.verify`, so that no byte-by-byte comparison leaks through timing.
+- [ ] RS256 (`RSASSA-PKCS1-v1_5` with SHA-256) with a PKCS#8 key. Import it as not extractable, and refuse a PKCS#1 key with an error that names the format.
+- [ ] Keys and secrets never appear in an error, a log or a panic message.
+- [ ] An example that checks a webhook signature and makes a GitHub App token. Test it in workerd with [GitHub's published HMAC example](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries), a changed byte, a missing header, and an RSA key that the test creates and whose signature Node verifies.
+
+## G-013: Hold a request in a Durable Object until another one wakes it
+- status: open
+- group: Worker APIs
+- scope: runtime/host.mjs, worker/src/objects.rs, examples, test, docs/guide.md
+- why: A client that can't open a WebSocket can wait for work with one long request instead of asking again and again.
+
+- [ ] A Durable Object's handler waits for a named signal or a time limit, while the object goes on handling other requests.
+- [ ] Another request to the same object sends the signal, and the waiting one answers at once. One signal can wake one or all.
+- [ ] A client that disconnects ends its wait. Nothing is kept for it.
+- [ ] Test in workerd with two waiting requests, one signal, a time limit and a disconnect. Assert the order of events, not the time they took.
