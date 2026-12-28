@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
+import { within } from './within.mjs';
 
 async function start(t) {
   const folder = mkdtempSync(join(tmpdir(), 'rattle-signals-'));
@@ -29,27 +30,29 @@ const config :Workerd.Config = (
   const server = spawn(binary, ['serve', join(folder, 'config.capnp'), '--control-fd=3'],
     { stdio: ['ignore', 'inherit', 'inherit', 'pipe'] });
   t.after(async () => { if (server.exitCode === null && server.kill('SIGKILL')) await once(server, 'exit'); });
-  const port = await new Promise((resolve, reject) => {
+  const port = await within(new Promise((resolve, reject) => {
     server.once('error', reject);
     server.once('exit', code => reject(new Error('workerd ended with ' + code)));
     createInterface({ input: server.stdio[3] }).on('line', line => {
       const message = JSON.parse(line);
       if (message.event === 'listen') resolve(message.port);
     });
-  });
+  }), 'workerd to listen');
   const url = path => 'http://127.0.0.1:' + port + '/signals/' + path;
   const send = async (path, method = 'GET') => {
-    const reply = await fetch(url(path), { method });
-    const body = await reply.text();
-    assert.equal(reply.status, 200, body);
+    const [status, body] = await within(fetch(url(path), { method }).then(async reply => [reply.status, await reply.text()]),
+      'the answer to ' + method + ' ' + path);
+    assert.equal(status, 200, body);
     return body;
   };
   async function queued(path, expected) {
     const deadline = performance.now() + 10000;
+    let count;
     do {
-      if (await send(path + '?waiting') === String(expected)) return;
+      count = await send(path + '?waiting');
+      if (count === String(expected)) return;
     } while (performance.now() < deadline);
-    assert.fail('expected ' + expected + ' waiters on ' + path);
+    assert.fail('waited 10 s for ' + expected + ' waiters on ' + path + ', and there are ' + count);
   }
   return { send, queued, url };
 }
@@ -94,7 +97,7 @@ test('a timed-out or disconnected request leaves no waiter behind', async t => {
   const next = send(path);
   await queued(path, 2);
   client.socket.resetAndDestroy();
-  await closed;
+  await within(closed, 'the client to close');
   await queued(path, 1);
   assert.equal(await send(path, 'POST'), 'true');
   assert.equal(await next, 'signalled');

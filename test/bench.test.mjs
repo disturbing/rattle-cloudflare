@@ -1,6 +1,5 @@
 // Check the benchmark answers in workerd without putting timings in CI.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { workloads } from '../bench/workloads.mjs';
+import { runWithin } from './within.mjs';
 
 test('the benchmark Worker counts primes before and after processing the orders', () => exercise(false));
 test('the compact heap serves the same orders between large allocations', () => exercise(true));
@@ -17,8 +17,9 @@ async function exercise(compact) {
   const root = fileURLToPath(new URL('../', import.meta.url));
   let worker;
   try {
-    execFileSync(process.execPath, [join(root, 'bin/rattle-cloudflare.mjs'), 'build',
-      join(root, 'bench/rattle/src/main.rs'), '--out', build, ...(compact ? ['--compact-heap'] : [])], { stdio: 'pipe' });
+    const built = runWithin('the build', process.execPath, [join(root, 'bin/rattle-cloudflare.mjs'), 'build',
+      join(root, 'bench/rattle/src/main.rs'), '--out', build, ...(compact ? ['--compact-heap'] : [])]);
+    assert.equal(built.status, 0, built.stderr);
     const module = new WebAssembly.Module(readFileSync(join(build, 'app.wasm')));
     const [notes] = WebAssembly.Module.customSections(module, 'rattle-cloudflare');
     const metadata = JSON.parse(new TextDecoder().decode(notes));

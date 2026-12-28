@@ -1,12 +1,12 @@
 // worker::Json and worker::JsonRef against JavaScript's JSON: a fixed set, and texts from a seeded generator, whole and damaged.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { runWithin } from './within.mjs';
 
 // JSON_SEED=N runs the seed of a failure again.
 const SEED = Number(process.env.JSON_SEED ?? 20261225);
@@ -90,8 +90,8 @@ before(() => {
   mkdirSync(join(folder, 'src'));
   writeFileSync(join(folder, 'src/main.rs'), main);
   const build = join(folder, 'build/');
-  const ended = spawnSync(process.execPath, [tool, 'build', join(folder, 'src/main.rs'), '--out', build],
-    { encoding: 'utf8', env: { ...process.env, WRANGLER_COMMAND: '' } });
+  const ended = runWithin('the build', process.execPath, [tool, 'build', join(folder, 'src/main.rs'), '--out', build],
+    { env: { ...process.env, WRANGLER_COMMAND: '' } });
   assert.equal(ended.status, 0, ended.stderr);
   worker = new Miniflare(convertV4MiniflareOptions({
     modulesRoot: build,
