@@ -204,14 +204,16 @@ const targets = {
 
 // A Workflow's step. The program does the work, so the step's callback waits until the program says how it went. The
 // engine may call it again, to retry, and may not call it at all, if it knows the result from before a restart.
-function beginStep(state, name, config) {
+function beginStep(state, name, config, compensate) {
   if (!state.step) throw new Error('only a Workflow has steps');
   if (state.doing) throw new Error('a step is already being done');
   const doing = state.doing = { news: [], wake: null, attempt: null };
   const tell = (news) => { doing.news.push(news); doing.wake?.(); };
-  state.step.do(name, config, (context) => new Promise((resolve, reject) => {
+  const work = (context) => new Promise((resolve, reject) => {
     tell({ resolve, reject, number: context?.attempt ?? 1 });
-  })).then((value) => tell({ value }), (error) => tell({ error }));
+  });
+  const options = compensate ? [{ rollback: (result) => state.rollback(name, result) }] : [];
+  state.step.do(name, config, work, ...options).then((value) => tell({ value }), (error) => tell({ error }));
   return nextOfStep(state);
 }
 
@@ -540,7 +542,7 @@ Object.assign(operations, {
     return [OK, []];
   },
   // Workflows: begin a step, say how its work went (with a third field, not to be retried), wait, and give the result.
-  43: async (state, [name, config]) => beginStep(state, text(name), JSON.parse(text(config))),
+  43: async (state, [name, config, mode]) => beginStep(state, text(name), JSON.parse(text(config)), text(mode) === 'rollback'),
   44: async (state, [how, value, last]) => {
     if (!state.doing?.attempt) throw new Error('no step is being done');
     const { resolve, reject } = state.doing.attempt;
@@ -961,6 +963,12 @@ export const createWorkflow = ({ WorkflowEntrypoint, NonRetryableError }, module
       env: this.env,
       step,
       NonRetryableError,
+      // A rollback can run after the original instance has returned to the pool.
+      rollback: (stepName, { output, error }) => run(module, {
+        env: this.env,
+        event: async () => ['rollback', name, instanceId, stepName, String(error?.message ?? error),
+          ...(output === undefined ? [] : [String(output)])],
+      }),
       event: async () => ['workflow', name, instanceId, String(timestamp.getTime()), plain(payload)],
     };
     await run(module, state);

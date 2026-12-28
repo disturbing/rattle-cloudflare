@@ -281,6 +281,14 @@ test('a Workflow retries a step, waits for an event, and gives its output', asyn
   assert.equal(await seen.get('tries:one'), 'xx');
 });
 
+test('a Workflow compensates an earlier step after downstream failure', async () => {
+  assert.deepEqual(await say('/orders/cancelled', post('{"refuse":true}')), [201, 'cancelled']);
+  const receipt = await eventually(() => seen.get('released:cancelled'), (value) => value !== null);
+  assert.equal(receipt, 'receipt:cancelled');
+  const now = await eventually(() => statusOf('cancelled'), ({ status }) => status === 'errored');
+  assert.match(now.error.message, /NonRetryableError|refused/);
+});
+
 test('a Workflow fails at once when a step says to stop', async () => {
   await say('/orders/two', post('{"refuse":true}'));
   const now = await eventually(() => statusOf('two'), ({ status }) => status === 'complete' || status === 'errored');

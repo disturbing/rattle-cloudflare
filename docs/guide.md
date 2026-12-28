@@ -15,6 +15,7 @@ imitation of the service. **Untested** should work by its documentation, but nob
 | Streaming tails | [`Worker::tail_stream`](#receive-streaming-traces) | workerd |
 | Cron, queues, email, tail | `.scheduled`, `.queue`, `.email`, `.tail` | workerd; cron and queues: live |
 | Durable Objects: requests, alarms, WebSockets | `.object`, `.websocket` | workerd, live |
+| Workflow rollbacks | [`Steps::run_with_rollback`](#roll-back-a-workflow-step) | workerd |
 | Workflows | `.workflow` | workerd, live |
 | Methods for other Workers (RPC) | `.method`, `.object_method` | workerd, live |
 | Work after the answer (`waitUntil`) | `wait_until`, `Response::then` | workerd, live |
@@ -103,6 +104,22 @@ Only enable this where bypassing the Worker is safe. Keep authentication and
 authorization routes closed. Cloudflare [cannot replay a consumed body](https://developers.cloudflare.com/workers/runtime-apis/context/#passthroughonexception).
 The helper returns an error if the body has already been consumed. Prefer
 bodyless requests and handle origin fetch failures explicitly.
+
+### Roll back a Workflow step
+
+Use `.workflow_with_rollback("Order", order, release)` to register the
+compensating handler and `steps.run_with_rollback("hold", work)` to opt in a
+specific step. Ordinary `run` and `run_with` steps stay unchanged.
+
+If a later step fails, [Cloudflare calls the rollback handler](https://developers.cloudflare.com/changelog/post/2026-06-16-rollback-options/)
+in a fresh Rattle invocation. Use `action.id`, `action.step`, `action.error`
+and the optional `action.output`. Keep compensation idempotent so retries
+can safely repeat it. Choose distinct step names and handle missing output.
+
+The [platform example](../examples/platform/src/main.rs) records the receipt
+of a released hold in KV. POST `{"refuse":true}` to `/orders/cancelled` to
+trigger the failure. The [test](../test/platform.test.mjs) checks the saved
+receipt and the original failure.
 
 ### Receive streaming traces
 

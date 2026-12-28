@@ -77,9 +77,8 @@ toolchain. Include JSON, primes, startup time and compressed module size.
 - [ ] Verify a native Intel Mac archive and run the examples without Docker.
 
 ## G-007: Expand streaming and event handling
-- status: open
+- status: done
 - group: Worker APIs
-- stage: later
 - scope: worker/src, runtime, examples, test
 
 Add a runnable example and a workerd test for each feature.
@@ -87,7 +86,7 @@ Add a runnable example and a workerd test for each feature.
 - [x] [`passThroughOnException`](docs/guide.md#origin-fallback) with opt-in and error propagation tested in workerd
 - [x] [Streamed R2 downloads](docs/guide.md#stream-an-r2-download)
 - [x] [HTMLRewriter](docs/guide.md#rewrite-html-as-it-streams) for element removal and escaped text
-- [ ] Workflow rollbacks
+- [x] [Workflow rollbacks](docs/guide.md#roll-back-a-workflow-step)
 - [x] [Inbound `connect`](docs/guide.md#accept-a-connection) through a TCP service binding
 - [x] [Streaming tail handlers](docs/guide.md#receive-streaming-traces)
 

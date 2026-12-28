@@ -86,7 +86,18 @@ impl Worker {
 
     /// A Workflow. What the handler gives is the instance's output. Name its class to the build too, with `--workflow`.
     pub fn workflow(mut self, class: &str, handler: fn(&Steps, WorkflowEvent) -> Result<Json, Error>) -> Worker {
-        self.workflows.push(workflows::Class { name: String::from(class), handler });
+        self.workflows.push(workflows::Class { name: String::from(class), handler, rollback: None });
+        self
+    }
+
+    /// The rollback handler is called separately for each opted-in step.
+    pub fn workflow_with_rollback(
+        mut self,
+        class: &str,
+        handler: fn(&Steps, WorkflowEvent) -> Result<Json, Error>,
+        rollback: fn(workflows::Rollback) -> Result<(), Error>,
+    ) -> Worker {
+        self.workflows.push(workflows::Class { name: String::from(class), handler, rollback: Some(rollback) });
         self
     }
 
@@ -175,6 +186,7 @@ impl Worker {
             ("queue", _, _, Some(handler)) => handler(queues::batch(event)),
             ("object", _, _, _) => objects::run(&self.objects, &self.object_methods, event),
             ("rpc", _, _, _) => rpc::run(&self.methods, event),
+            ("rollback", _, _, _) => workflows::rollback(&self.workflows, event),
             ("workflow", _, _, _) => workflows::run(&self.workflows, event),
             ("connect", _, _, _) => match self.connect {
                 Some(handler) => handler(connection(event)),

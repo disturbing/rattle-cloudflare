@@ -2,7 +2,7 @@
 //! events, and other bindings by the names of their methods.
 
 use worker::{
-    Ai, Answer, Binding, Body, Cache, Connection, Dispatch, Email, Error, Headers, Json, Kv, RateLimit, Request, Response, Retries, Service,
+    Ai, Answer, Binding, Body, Cache, Connection, Dispatch, Email, Error, Headers, Json, Kv, RateLimit, Request, Response, Retries, Rollback, Service,
     SocketMessage, StepError, Steps, Stream, Tcp, WebSocket, Worker, WorkflowEvent, Workflows, fetch_streamed,
 };
 
@@ -13,7 +13,7 @@ fn main() {
         .email(receive)
         .tail(watch)
         .tail_stream(trace)
-        .workflow("Order", order)
+        .workflow_with_rollback("Order", order, release)
         .run();
 }
 
@@ -193,6 +193,15 @@ fn orders(method: &str, id: &str, body: Stream) -> Result<Response, Error> {
     })
 }
 
+fn release(action: Rollback) -> Result<(), Error> {
+    if action.step == "hold" {
+        if let Some(receipt) = action.output {
+            Kv::new("SEEN").put(&format!("released:{}", action.id), receipt.as_bytes())?;
+        }
+    }
+    Ok(())
+}
+
 fn order(steps: &Steps, event: WorkflowEvent) -> Result<Json, Error> {
     let seen = Kv::new("SEEN");
     let tries = format!("tries:{}", event.id);
@@ -209,6 +218,7 @@ fn order(steps: &Steps, event: WorkflowEvent) -> Result<Json, Error> {
         }
         if before == 0 { Err(StepError::Retry(String::from("busy"))) } else { Ok(format!("reserved on try {}", before + 1)) }
     })?;
+    steps.run_with_rollback("hold", || Ok(format!("receipt:{}", event.id)))?;
     if event.parameters.get("refuse").is_some() {
         steps.run("refuse", || Err(StepError::Stop(String::from("refused"))))?;
     }
