@@ -371,7 +371,8 @@ ensures status_code { result.status ≡ 200 ⊎ result.status ≡ 404 }
 
 Run `npm run check:examples` from the repository root. The checker runs on
 the same Rattle sources as the normal builds of KV, rules, storage, events,
-chat, platform, RPC, PostgreSQL and Containers. The two intentional failures
+chat, platform, RPC, PostgreSQL and Containers. It also checks the starter,
+the isolated version handler and the Rattle benchmark. The two intentional failures
 live only in the KV and RPC test wrappers. CI checks that the prover rejects
 both. A successful check covers the source and its stated contracts. It
 does not verify service behavior or the generated module.

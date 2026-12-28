@@ -65,7 +65,8 @@ Keep generated builds, real account IDs and credentials out of commits.
 
 For proof changes, follow the [proof setup](docs/guide.md#prove-it-optional)
 and run `npm run check:examples`. It proves the seven standard example entry
-points and the two optional service examples. KV and RPC use `src/checked.rs`
+points, the two optional services, the isolated version handler, the project
+template and the Rattle benchmark. KV and RPC use `src/checked.rs`
 for normal builds. Only `npm run build:fixtures` compiles their intentionally
 panicking `src/main.rs` wrappers into `test/build`. The refusal tests verify
 that neither wrapper can pass a proof.
