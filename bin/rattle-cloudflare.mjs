@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { askSession, dev } from './dev.mjs';
@@ -194,7 +194,7 @@ mkdirSync(out, { recursive: true });
 const unchecked = readdirSync(dirname(root), { recursive: true }).filter((name) => name.endsWith('.rt')
   && !/^#!\[dialect\(Rust\)\]/m.test(readFileSync(join(dirname(root), name), 'utf8')));
 if (unchecked.length > 0) {
-  refuse(`error: this build checks no proof, so indexes and overflow in ${unchecked.sort().join(', ')} would go unchecked.\nName it .rs, or start it with #![dialect(Rust)].\n`);
+  refuse(`error: this build checks no proof, so indexes and overflow in ${unchecked.map((name) => name.split(sep).join('/')).sort().join(', ')} would go unchecked.\nName it .rs, or start it with #![dialect(Rust)].\n`);
 }
 const raw = join(out, 'raw.wasm'), final = join(out, 'app.wasm');
 // Only development builds can use the compiler started by `dev`.
