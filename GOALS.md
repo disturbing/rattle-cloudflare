@@ -1,7 +1,7 @@
 # Goals
 
-The first open goal has highest priority. Pick one small part and link the goal
-ID in your PR. See [Contributing](CONTRIBUTING.md) for local checks.
+The goals with a number. New goals are Rattle crates in [goals/](goals/README.md).
+See [Contributing](CONTRIBUTING.md) for local checks.
 
 🟢 Open · 🛠️ Active · ⏸️ Paused · ✅ Done
 

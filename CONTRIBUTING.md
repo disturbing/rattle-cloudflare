@@ -1,7 +1,7 @@
 # Contributing to rattle-cloudflare
 
 For a small fix, go straight to a pull request. For larger changes, choose an
-[open goal](GOALS.md) and check [open PRs](https://github.com/disturbing/rattle-cloudflare/pulls)
+[open goal](goals/README.md) and check [open PRs](https://github.com/disturbing/rattle-cloudflare/pulls)
 for work in progress. Mention the goal ID and the part you plan to tackle in an issue or draft PR.
 
 ## Run a Worker locally

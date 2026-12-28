@@ -1,0 +1,9 @@
+// How a program that works on these goals reads them. README.md beside this file shows the form of a goal.
+//
+// `order`: `pub const PRIORITY: u32 = N;` in a goal's lib.rt gives its place, from 0 to 99, the lowest first.
+// `prove`: the command that proves the contracts of a goal. There is none here yet: `rattle-cloudflare check` proves whole
+//   Workers and takes no goal crate. So it fails, and until there is one a part names a test.
+// `guarded`: paths that no part may change. There are none: the review of the pull request decides what lands.
+order: priority
+prove: echo 'nothing here proves a goal crate yet, so a part needs a test' >&2; false
+guarded: none
