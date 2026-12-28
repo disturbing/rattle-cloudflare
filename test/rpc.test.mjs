@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 
 const build = fileURLToPath(new URL('../examples/rpc/build/', import.meta.url));
+const fixture = fileURLToPath(new URL('./build/rpc/', import.meta.url));
 const caller = `
   import { RpcTarget } from 'cloudflare:workers';
   class Accumulator extends RpcTarget {
@@ -220,10 +221,14 @@ test('forwards RPC functions and targets only from the selected argument', async
   assert.deepEqual(await js('forged'), { throws: 'no RPC reference at this argument index' });
 });
 
-test('errors reach the caller', async () => {
+test('errors reach the caller', async (t) => {
   assert.deepEqual(await js('wrong'), { throws: 'argument 1 has to be an integer' });
   assert.deepEqual(await js('fail'), { throws: 'out of paper' });
-  assert.deepEqual(await js('crash'), { throws: 'the program panicked' });
+  assert.deepEqual(await js('crash'), { throws: 'default has no method crash' });
+  const crashing = await serve(fixture, [['ESModule', 'shim.mjs'], ['ESModule', 'host.mjs'], ['CompiledWasm', 'app.wasm']]);
+  t.after(() => crashing.dispose());
+  assert.deepEqual(await js('crash', crashing), { throws: 'the program panicked' });
+  assert.deepEqual(await js('add', crashing), { gives: 5 });
   assert.deepEqual(await js('missing'), { throws: 'default has no method whoami' });
   assert.deepEqual(await js('callback'), { throws: 'a Rattle Worker takes only data, bytes and streams as arguments' });
   assert.deepEqual(await js('add'), { gives: 5 });

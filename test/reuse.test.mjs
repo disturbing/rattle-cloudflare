@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import binaryen from 'binaryen';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 
-const build = fileURLToPath(new URL('../examples/kv-json/build/', import.meta.url));
+const build = fileURLToPath(new URL('./build/kv-json/', import.meta.url));
 // Notes each instance that the host makes. /inspect compares them all with a new one.
 const probe = `
   const made = [], Instance = WebAssembly.Instance;

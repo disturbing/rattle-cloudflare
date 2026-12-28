@@ -5,11 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 
 const build = fileURLToPath(new URL('../examples/kv-json/build/', import.meta.url));
+const fixture = fileURLToPath(new URL('./build/kv-json/', import.meta.url));
 const at = (path) => `http://worker.test${path}`;
 let worker;
 
-before(async () => {
-  worker = new Miniflare(convertV4MiniflareOptions({
+function serve(build) {
+  return new Miniflare(convertV4MiniflareOptions({
     modulesRoot: build,
     modules: [
       { type: 'ESModule', path: `${build}shim.mjs` },
@@ -20,6 +21,10 @@ before(async () => {
     kvNamespaces: ['USERS'],
     outboundService: (request) => new Response(`from ${request.url}`, { status: 203, headers: { 'x-upstream': 'yes' } }),
   }));
+}
+
+before(async () => {
+  worker = serve(build);
   await worker.ready;
 });
 after(() => worker?.dispose());
@@ -54,11 +59,14 @@ test('fetches from another server', async () => {
   assert.equal(await reply.text(), 'from https://upstream.example/hello');
 });
 
-test('a panic is a 500, and the next request is served', async () => {
-  const reply = await get('/panic');
+test('a panic is a 500, and the next request is served', async (t) => {
+  assert.equal((await get('/panic')).status, 404);
+  const crashing = serve(fixture);
+  t.after(() => crashing.dispose());
+  const reply = await crashing.dispatchFetch(at('/panic'));
   assert.equal(reply.status, 500);
   assert.equal(await reply.text(), 'Internal Server Error');
-  assert.equal((await get('/nowhere')).status, 404);
+  assert.equal((await crashing.dispatchFetch(at('/nowhere'))).status, 404);
 });
 
 test('requests at the same time do not see each other', async () => {

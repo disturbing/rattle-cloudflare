@@ -1,11 +1,12 @@
 //! What starts a program, and the handlers for it.
 
 use crate::bindings::Answer;
-use crate::objects::{self, Class, ObjectContext};
+use crate::dispatch;
+use crate::objects::{Class, ObjectContext};
 use crate::json::Json;
 use crate::later;
 use crate::queues::{self, Batch};
-use crate::rpc::{self, Arguments, Method, ObjectMethod};
+use crate::rpc::{Arguments, Method, ObjectMethod};
 use crate::sockets::{Handlers, Socket, SocketMessage};
 use crate::streams::{Body, Connection, Stream, connection};
 use crate::workflows::{self, Steps, WorkflowEvent};
@@ -190,10 +191,10 @@ impl Worker {
                 handler(incoming::scheduled(event))
             }
             ("queue", _, _, Some(handler)) => handler(queues::batch(event)),
-            ("object", _, _, _) => objects::run(&self.objects, &self.object_methods, event),
-            ("rpc", _, _, _) => rpc::run(&self.methods, event),
-            ("rollback", _, _, _) => workflows::rollback(&self.workflows, event),
-            ("workflow", _, _, _) => workflows::run(&self.workflows, event),
+            ("object", _, _, _) => dispatch::objects(&self.objects, &self.object_methods, event),
+            ("rpc", _, _, _) => dispatch::rpc(&self.methods, event),
+            ("rollback", _, _, _) => dispatch::rollback(&self.workflows, event),
+            ("workflow", _, _, _) => dispatch::workflows(&self.workflows, event),
             ("connect", _, _, _) => match self.connect {
                 Some(handler) => handler(connection(event)),
                 None => Err(Error(String::from("this Worker has no connect handler"))),

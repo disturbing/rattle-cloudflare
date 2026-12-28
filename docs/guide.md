@@ -230,7 +230,7 @@ fn add(arguments: Arguments) -> Result<Answer, Error> {
 A method takes JSON, bytes, dates and streams, and gives JSON, bytes, a stream or a response. An error reaches the caller as its
 message. `arguments.props` is what the caller's binding was configured with, so a method can trust it. Build with `--entrypoint default
 --entrypoint Admin --object Counter`. From Rattle, call a method with `Binding::new("MATHS").call("add", vec![..]).json()?`, or on an
-object with `DurableObjects::new("COUNTERS").call("name", "increment", vec![..]).json()?`. [`examples/rpc`](../examples/rpc/src/main.rs) has all of it.
+object with `DurableObjects::new("COUNTERS").call("name", "increment", vec![..]).json()?`. [`examples/rpc`](../examples/rpc/src/handlers.rs) has all of it.
 
 #### Forward a callback or an RPC target
 
@@ -268,12 +268,12 @@ fn attachment(arguments: Arguments) -> Result<Answer, Error> {
 }
 ```
 
-The [`bundle` example](../examples/rpc/src/main.rs) reuses the incoming `arguments.values` and
+The [`bundle` example](../examples/rpc/src/handlers.rs) reuses the incoming `arguments.values` and
 `arguments.blobs`. A missing or invalid index rejects the call. Reserve single-key `$bytes` objects
 for these references. Use `Answer::Json` to return them literally.
 
 When calling a binding from Rattle, choose `send_with_bytes()` to keep nested binary data.
-The [`relay` method](../examples/rpc/src/main.rs) forwards the resulting `Answer::JsonWithBytes`
+The [`relay` method](../examples/rpc/src/handlers.rs) forwards the resulting `Answer::JsonWithBytes`
 to JavaScript. The first element holds the JSON and the second holds the byte buffers in
 index order. Ordinary numeric lists stay lists. A result with a literal single-key `$bytes`
 object is rejected in this mode to avoid confusing it with a buffer reference.
@@ -329,7 +329,14 @@ places this rule on the value it returns. Here `⊎` means “or”.
 ensures status_code { result.status ≡ 200 ⊎ result.status ≡ 404 }
 ```
 
-Run `npm run check:examples` from the repository root. The proof uses the
+Run `npm run check:examples` from the repository root. The checker runs on
+the same Rattle sources as the normal builds of KV, rules, storage, events,
+chat, platform, RPC, PostgreSQL and Containers. The two intentional failures
+live only in the KV and RPC test wrappers. CI checks that the prover rejects
+both. A successful check covers the source and its stated contracts. It
+does not verify service behavior or the generated module.
+
+The status proof uses the
 [contracts for `Response::new` and `Response::text`](../worker/src/response.rt)
 to show that each constructor keeps the status it receives. Change the
 handler's `Response::text(200, …)` to `Response::text(500, …)` and the check
@@ -352,7 +359,10 @@ which paths get each one and what the client receives after the host runs.
   `email`, `connect`, `tail_stream` and `tail` separately with arbitrary event data. It shares the [input decoders](../worker/src/incoming.rs)
   with the real Worker. The model checks the handlers even if a later registration replaces one.
   Runtime dispatch, ordering and invoking deferred callbacks remain outside the proof.
-  Durable Object clients can be checked. Durable Object, Workflow and RPC handler registrations still fail the check.
+  The same model checks Durable Objects, WebSocket messages and closes,
+  Workflow steps and rollbacks, RPC methods and `wait_until` jobs.
+  The [runtime router](../worker/src/dispatch.rs) and the deferred job scheduler
+  use stored function pointers and remain unproved.
 - **The first check takes about a minute,** and one after an edit 7 to 14 seconds.
 
 ## Good to know

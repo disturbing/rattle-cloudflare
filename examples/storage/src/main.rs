@@ -95,7 +95,7 @@ fn list() -> Result<Response, Error> {
     let found = D1::new("DB").query("SELECT id, body FROM notes ORDER BY id", &[])?;
     let mut out = found.columns.join(",");
     for row in found.rows.iter() {
-        if let (Value::Integer(id), Value::Text(body)) = (&row[0], &row[1]) {
+        if let (Some(Value::Integer(id)), Some(Value::Text(body))) = (row.first(), row.get(1)) {
             out.push_str(&format!("\n{id},{body}"));
         }
     }
@@ -121,11 +121,11 @@ fn keys() -> Result<Response, Error> {
     let (files, users) = (R2::new("FILES"), Kv::new("USERS"));
     let mut out = String::new();
     for is_kv in [false, true] {
-        let (mut count, mut pages, mut cursor) = (0, 0, String::new());
+        let (mut count, mut pages, mut cursor) = (0usize, 0usize, String::new());
         loop {
             let found = if is_kv { users.list("many/", &cursor)? } else { files.list("many/", &cursor)? };
-            count += found.keys.len();
-            pages += 1;
+            count = count.checked_add(found.keys.len()).ok_or_else(|| Error(String::from("too many keys")))?;
+            pages = pages.checked_add(1).ok_or_else(|| Error(String::from("too many pages")))?;
             cursor = found.cursor;
             if cursor.is_empty() {
                 break;

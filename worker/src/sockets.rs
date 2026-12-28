@@ -1,7 +1,7 @@
 //! The WebSockets of a Durable Object. They stay open while the object sleeps.
 
 use crate::objects::ObjectContext;
-use crate::{Error, Fields, Headers, Response, Source, push_headers, text, wire};
+use crate::{Error, Headers, Response, Source, push_headers, text, wire};
 
 /// One side of an open WebSocket.
 pub struct Socket {
@@ -57,18 +57,6 @@ impl Response {
     pub fn websocket() -> Response {
         Response { status: 101, headers: Vec::new(), body: Vec::new(), after: Vec::new(), source: Source::Bytes }
     }
-}
-
-pub(crate) fn run(handlers: &Handlers, object: &ObjectContext, kind: &str, mut event: Fields) -> Result<(), Error> {
-    let socket = Socket::new(text(event.next()));
-    if kind == "close" {
-        let code = text(event.next()).parse::<u16>().unwrap_or(1006);
-        return (handlers.close)(object, &socket, code, &text(event.next()));
-    }
-    let is_text = text(event.next()) == "text";
-    let data = event.next().unwrap_or(Vec::new());
-    let message = if is_text { SocketMessage::Text(text(Some(data))) } else { SocketMessage::Binary(data) };
-    (handlers.message)(object, &socket, message)
 }
 
 /// A WebSocket that lasts as long as this event, for a Worker without a Durable Object.

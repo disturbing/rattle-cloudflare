@@ -2,10 +2,8 @@
 
 use crate::bindings::Binding;
 use crate::d1::{self, Rows, Value};
-use crate::events::respond;
-use crate::rpc::{self, ObjectMethod};
-use crate::sockets::{self, Handlers, Socket};
-use crate::{Error, Fields, Request, Response, request, text, wire};
+use crate::sockets::{Handlers, Socket};
+use crate::{Error, Request, Response, text, wire};
 
 pub(crate) struct Class {
     pub name: String,
@@ -90,28 +88,4 @@ impl ObjectContext {
         wire::call(18, &[time.to_string().as_bytes()])?;
         Ok(())
     }
-}
-
-pub(crate) fn run(classes: &Vec<Class>, methods: &Vec<ObjectMethod>, mut event: Fields) -> Result<(), Error> {
-    let class = text(event.next());
-    let context = ObjectContext { name: text(event.next()) };
-    let kind = text(event.next());
-    if kind == "rpc" {
-        return rpc::run_object(methods, &class, &context, event);
-    }
-    for candidate in classes.iter() {
-        if candidate.name == class {
-            if kind == "alarm" {
-                return (candidate.alarm)(&context);
-            }
-            if kind == "fetch" {
-                return respond((candidate.fetch)(&context, request(event)));
-            }
-            return match &candidate.sockets {
-                Some(handlers) => sockets::run(handlers, &context, kind.as_str(), event),
-                None => Err(Error(format!("{class} has no handlers for WebSockets"))),
-            };
-        }
-    }
-    Err(Error(format!("this Worker has no Durable Object {class}")))
 }
