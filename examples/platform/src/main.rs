@@ -3,7 +3,7 @@
 
 use worker::{
     Ai, Answer, Binding, Body, Cache, Connection, Dispatch, Email, Error, Headers, Json, Kv, RateLimit, Request, Response, Retries, Rollback, Service,
-    SocketMessage, StepError, Steps, Stream, Tcp, WebSocket, Worker, WorkflowEvent, Workflows, fetch_streamed,
+    SocketMessage, StepError, Steps, Stream, Tcp, WebSocket, Worker, WorkerLoader, WorkflowEvent, Workflows, fetch_streamed,
 };
 
 fn main() {
@@ -117,6 +117,17 @@ fn route(request: Request, body: Stream) -> Result<Response, Error> {
         "/point" => {
             let point = Json::object(vec![("blobs", Json::List(vec![Json::text("a")])), ("doubles", Json::List(vec![Json::int(1)]))]);
             json(&Binding::new("POINTS").call("writeDataPoint", vec![point]).json()?)
+        }
+        "/child" => {
+            let source = "export default { async fetch(request, env) {
+                return new Response(await request.arrayBuffer(), {
+                    status: 201, headers: { 'x-visibility': 'SEEN' in env ? 'inherited' : 'isolated' }
+                });
+            }};";
+            let mut child = Request::get("https://child.example/");
+            child.method = String::from("POST");
+            child.body = whole(body)?;
+            WorkerLoader::new("LOADER").fetch("2026-12-17", source, &child)?
         }
         "/asset" => Service::new("ASSETS").fetch(&Request::get("https://assets.example/hello.txt"))?,
         "/dispatch" => Dispatch::new("TENANTS").fetch("one", &request)?,

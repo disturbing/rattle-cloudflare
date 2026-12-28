@@ -30,6 +30,7 @@ imitation of the service. **Untested** should work by its documentation, but nob
 | Workers AI, AI Gateway | `Ai`: `run`, `run_streamed`, `gateway` | stand-in, live |
 | Vectorize, Images | `Binding` | live: upsert, query and get; size and format, and making one smaller |
 | Cache, rate limits, static assets | `Cache`, `RateLimit`, `Service` | workerd; cache and rate limits: live; assets: stand-in |
+| Worker Loaders | [`WorkerLoader::fetch`](#load-a-child-worker) | workerd |
 | Workers for Platforms | `Dispatch` | stand-in |
 | Inbound TCP | [`Worker::connect`](#accept-a-connection) | workerd service binding |
 | TCP, WebSockets to and from other servers | `Tcp`, `WebSocket` | workerd, live |
@@ -104,6 +105,22 @@ Only enable this where bypassing the Worker is safe. Keep authentication and
 authorization routes closed. Cloudflare [cannot replay a consumed body](https://developers.cloudflare.com/workers/runtime-apis/context/#passthroughonexception).
 The helper returns an error if the body has already been consumed. Prefer
 bodyless requests and handle origin fetch failures explicitly.
+
+### Load a child Worker
+
+Add `"worker_loaders": [{ "binding": "LOADER" }]` to Wrangler and pass
+a JavaScript module and a separate request to the [Dynamic Worker](https://developers.cloudflare.com/dynamic-workers/).
+
+```rust
+let source = "export default { fetch() { return new Response('ok'); } };";
+let child = Request::get("https://child.example/");
+WorkerLoader::new("LOADER").fetch("2026-12-17", source, &child)
+```
+
+The module receives no parent bindings and its global outbound access is
+disabled. Only pass the request fields it needs. The [platform example](../examples/platform/src/main.rs)
+uses fixed source and sends just the body to `/child`. Its workerd test checks
+the response bytes, status, headers and absence of the parent's KV binding.
 
 ### Roll back a Workflow step
 

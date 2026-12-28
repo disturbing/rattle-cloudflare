@@ -620,6 +620,15 @@ Object.assign(operations, {
     const [url, init] = outgoing(fields);
     return received(state, await fetch(url, { ...init, redirect: 'manual' }));
   },
+  // A single JS module with no inherited bindings or outbound access.
+  58: async (state, [name, date, source, ...fields]) => {
+    const loader = binding(state.env, text(name), 'load');
+    const child = loader.load({
+      compatibilityDate: text(date), mainModule: 'main.js',
+      modules: { 'main.js': text(source) }, globalOutbound: null,
+    });
+    return received(state, await child.getEntrypoint().fetch(...outgoing(fields)));
+  },
   // Transfer ownership to the transformed stream. Only the final reader is cancelled on exit.
   57: async (state, [id, selector, action, value]) => {
     const input = held(state, id);

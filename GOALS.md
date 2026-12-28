@@ -105,7 +105,10 @@ Add a runnable example and a workerd test for each feature.
 - stage: later
 - scope: worker/src, examples/platform, docs/guide.md
 
-Cover Worker Loaders, Containers and a Postgres or MySQL client for Hyperdrive.
+- [x] [Worker Loaders](docs/guide.md#load-a-child-worker) with an isolated module and binary response
+- [ ] Containers
+- [ ] A Postgres or MySQL client for Hyperdrive
+
 Threads and raw system sockets remain outside the Workers runtime.
 
 ## G-010: Build Workers with Rattle’s WebAssembly backend

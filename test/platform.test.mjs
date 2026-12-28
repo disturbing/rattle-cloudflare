@@ -51,6 +51,7 @@ before(async () => {
         { type: 'CompiledWasm', path: `${build}app.wasm` },
       ],
       compatibilityDate: '2026-12-17',
+      workerLoaders: { LOADER: {} },
       kvNamespaces: ['SEEN'],
       bindings: { VERSION: { id: 'v1' } },
       ratelimits: { LIMIT: { namespace_id: '1', simple: { limit: 2, period: 60 } } },
@@ -111,6 +112,14 @@ const say = async (path, options) => {
   return [reply.status, await reply.text()];
 };
 const post = (body) => ({ method: 'POST', body });
+
+test('loads a child Worker with no inherited KV binding', async () => {
+  const bytes = new Uint8Array([128, 1, 0, 255, 9]);
+  const reply = await ask('/child', post(bytes));
+  assert.equal(reply.status, 201);
+  assert.equal(reply.headers.get('x-visibility'), 'isolated');
+  assert.deepEqual(new Uint8Array(await reply.arrayBuffer()), bytes);
+});
 
 test('rewrites streamed HTML and escapes replacement text', async () => {
   const html = '<h1>Old <i>title</i></h1><section class="draft">hidden</section><p>café 🐍</p><h1>Again</h1>';
