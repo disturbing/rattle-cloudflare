@@ -1,0 +1,28 @@
+# GitHub has too few Apple silicon machines (actions/runner-images#15291). It cancels a job that got none within 15 minutes, and the run
+# fails, though nothing was tested. A workflow can't make it wait longer: timeout-minutes counts only from when a job starts. So this asks
+# again for those jobs. It leaves a run alone in which anything failed for another reason, so it never repeats a failed test.
+name: rerun
+on:
+  workflow_run:
+    workflows: [test]
+    types: [completed]
+permissions:
+  actions: write  # To rerun.
+  checks: read    # For the annotation that says why a job ended.
+  contents: read
+jobs:
+  rerun:
+    # Six attempts in all, or about an hour and a half of waiting.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 6
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The default branch, never the code of a pull request, since the token may write.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: .github/rerun-unassigned.sh "$GITHUB_REPOSITORY" "$RUN" "$ATTEMPT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
