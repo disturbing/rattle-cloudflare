@@ -309,15 +309,16 @@ fn parse<'a, T: Tree<'a>>(source: &'a str) -> Result<T, Error> {
 
 /// The byte there, and 0 past the end. An index would be checked once more, by a call that is also told where in the program it
 /// is made: that took over a third of the time to parse. SAFETY: the condition is that check.
-#[inline]
+#[inline(always)]
 fn byte(bytes: &[u8], at: usize) -> u8 {
     if at < bytes.len() { unsafe { *bytes.get_unchecked(at) } } else { 0 }
 }
 
 /// The first place from `at` on with a byte that a string can't have as it is, or the end. Such a byte is ASCII, so what is
-/// before it is whole characters.
+/// before it is whole characters. At the end, byte() returns 0, which stops the scan like a literal control character.
+#[inline(always)]
 fn plain_until(bytes: &[u8], mut at: usize) -> usize {
-    while at < bytes.len() {
+    loop {
         let byte = byte(bytes, at);
         // The first is for a control character or a quote: 34 ^ 2 is 32, and the bytes below 32 stay below it.
         if byte ^ 2 <= 32 || byte == b'\\' {
@@ -325,7 +326,6 @@ fn plain_until(bytes: &[u8], mut at: usize) -> usize {
         }
         at += 1;
     }
-    at
 }
 
 fn quote(text: &str, out: &mut String) {
@@ -552,27 +552,28 @@ impl<'a> Parser<'a> {
     }
 
     /// The string whose first quote is here.
+    #[inline(always)]
     fn string<T: Tree<'a>>(&mut self) -> T::Text {
         self.at += 1;
         let start = self.at;
         let next = self.plain();
-        let text = self.since(start);
         if next == b'"' {
+            let text = self.since(start);
             self.at += 1;
             return T::plain(text);
         }
+        T::unescaped(self.unescaped(start, next))
+    }
+
+    /// The string from its first byte, with the cursor at its first escape or an invalid byte.
+    fn unescaped(&mut self, start: usize, mut next: u8) -> String {
         // No escape is shorter than what it stands for.
         let mut end = self.at;
         while self.byte(end) == b'\\' {
             end = plain_until(self.bytes, end + 2);
         }
         let mut out = String::with_capacity(end - start);
-        out.push_str(text);
-        T::unescaped(self.unescaped(out, next))
-    }
-
-    /// The rest of a string, from the first byte that isn't there as itself.
-    fn unescaped(&mut self, mut out: String, mut next: u8) -> String {
+        out.push_str(self.since(start));
         while next == b'\\' {
             let escape = self.byte(self.at + 1);
             self.at += 2;

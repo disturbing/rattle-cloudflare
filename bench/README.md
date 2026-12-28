@@ -43,6 +43,28 @@ computer under load (54 to 62 on 18 cores), medians of five rounds:
 | Earlier backend | 0.16 | 0.23 | 0.45 | 7.53 | 2.29 | 75 KiB |
 | Present backend | 0.14 | 0.20 | 0.37 | 3.73 | 2.15 | 101 KiB |
 
+### Plain JSON strings
+
+The parser now inlines the scan for the closing quote. It uses the zero
+returned by `byte` at the end of the input to stop scanning. Sizing and
+allocating a buffer for escapes happens in a separate function.
+
+| Rattle | Standard JSON | Primes | Local startup | Gzipped Wasm |
+|---|--:|--:|--:|--:|
+| Before (`0c26687`) | 176 µs | 2,148 µs | 20 ms | 91,922 B |
+| Inlined scan | 171 µs | 2,187 µs | 20 ms | 91,677 B |
+
+These are medians of nine local rounds on an Apple M5 Max (load 2.7–2.8)
+with Rattle `22a629a34`, Binaryen 134 and workerd 1.20261217.1. Startup is
+process CPU through the first correct `/hello` in nine fresh processes per
+build, at 10 ms resolution. The sieve code was unchanged and its sample
+ranges overlapped.
+
+The JSON difference was small, so we repeated just the standard orders,
+targeting two seconds of CPU per sample and alternating which build ran first.
+The new build used less CPU in 14 of 15 pairs, with a median of 167 µs
+per request versus 172 µs before (about 3% less).
+
 ### JSON control escapes
 
 The standard JSON response contains no control characters. To exercise the
