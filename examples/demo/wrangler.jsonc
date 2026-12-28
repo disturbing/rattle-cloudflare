@@ -1,0 +1,12 @@
+{
+  "name": "rattle-demo",
+  "main": "build/shim.mjs",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "preview_urls": false,
+  // One object for everyone, with one small row. The free plan has only objects with SQLite.
+  "durable_objects": { "bindings": [{ "name": "TALLY", "class_name": "Tally" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tally"] }],
+  // Requests to /api/ a minute from one address, in each Cloudflare location. Any number that the account doesn't use yet is an id.
+  "ratelimits": [{ "name": "VISITORS", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }]
+}

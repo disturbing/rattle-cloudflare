@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A Worker written in Rattle</title>
+<meta name="description" content="A small live demo of rattle-cloudflare: write Cloudflare Workers in Rattle.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <p class="name">rattle-cloudflare</p>
+    <h1>This page is a Worker written in Rattle.</h1>
+    <p class="lead">Rattle is a Rust-like language with optional source proofs. The program behind this page is compiled to
+      WebAssembly and runs on Cloudflare Workers. Everything below asks it something.</p>
+    <p class="links">
+      <a href="https://github.com/disturbing/rattle-cloudflare/tree/main/examples/demo">Source of this page</a>
+      <a href="https://github.com/disturbing/rattle-cloudflare">The project on GitHub</a>
+    </p>
+  </header>
+
+  <p class="notice"><strong>Early preview, and unofficial.</strong> It isn't made or endorsed by Cloudflare or Anthropic. APIs may
+    change. A proof says that this demo's source code never panics. Nothing proves the WebAssembly that is made from it and runs here.</p>
+  <noscript><p class="notice">The parts below need JavaScript. The API works without it.</p></noscript>
+
+  <section aria-labelledby="votes-title">
+    <h2 id="votes-title">What would you build first?</h2>
+    <p>A Durable Object keeps the votes. Everyone shares the totals, and you can vote more than once.</p>
+    <div class="votes" id="votes">
+      <button type="button" data-choice="api"><span>A JSON API</span><b>–</b><i></i></button>
+      <button type="button" data-choice="app"><span>A web app</span><b>–</b><i></i></button>
+      <button type="button" data-choice="jobs"><span>Background jobs</span><b>–</b><i></i></button>
+      <button type="button" data-choice="fun"><span>Something silly</span><b>–</b><i></i></button>
+    </div>
+    <p class="status" id="votes-status" role="status"></p>
+  </section>
+
+  <section aria-labelledby="words-title">
+    <h2 id="words-title">Count some words</h2>
+    <p>The Worker counts them and answers with JSON. Only you see the answer, and your text isn't stored.</p>
+    <form id="words">
+      <label for="text">Your text</label>
+      <textarea id="text" rows="3" maxlength="200">The quick brown fox jumps over the lazy dog, and the dog sleeps on.</textarea>
+      <button type="submit">Count</button>
+    </form>
+    <pre id="words-answer" role="status" hidden></pre>
+  </section>
+
+  <section aria-labelledby="visit-title">
+    <h2 id="visit-title">Your request</h2>
+    <p>What Cloudflare told the Worker about it. This comes from <a href="/api/visit"><code>/api/visit</code></a>.</p>
+    <dl>
+      <div><dt>Country</dt><dd data-visit="country">–</dd></div>
+      <div><dt>Data center</dt><dd data-visit="dataCenter">–</dd></div>
+      <div><dt>Protocol</dt><dd data-visit="protocol">–</dd></div>
+    </dl>
+  </section>
+
+  <section aria-labelledby="code-title">
+    <h2 id="code-title">The code that answers it</h2>
+    <pre class="code" tabindex="0"><code>fn visit() -&gt; Result&lt;Response, Error&gt; {
+    let mut members = Vec::new();
+    let fields = [
+        ("country", "country"),
+        ("dataCenter", "colo"),
+        ("protocol", "httpProtocol"),
+    ];
+    for (name, field) in fields {
+        let value = match request_cf(field)? {
+            Some(value) =&gt; Json::text(&amp;value),
+            None =&gt; Json::Null,
+        };
+        members.push((name, value));
+    }
+    Ok(Response::json(200, &amp;Json::object(members).write()))
+}</code></pre>
+  </section>
+
+  <footer>
+    <p>The demo stores vote totals and nothing about you. Your network address counts toward a limit of 60 API requests a minute. When
+      the demo's free daily quota runs out, it is away until midnight UTC.</p>
+  </footer>
+</main>
+<script src="/page.js"></script>
+</body>
+</html>

@@ -43,7 +43,7 @@ jobs:
           node-version: "26"
           cache: npm
       - run: npm ci
-      - name: Build all eight examples with the Windows compiler
+      - name: Build all nine examples with the Windows compiler
         run: npm run build:examples
       - run: npm run build:fixtures
       - name: Exercise the runtime in local workerd

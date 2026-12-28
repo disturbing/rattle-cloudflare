@@ -88,7 +88,7 @@ bytes. It has no performance threshold.
 npm run build:kv-json              # or build:chat, build:rpc, etc.
 npm run build:fixtures             # isolated bundles for panic and reuse tests
 node --test test/worker.test.mjs   # one suite after building its fixture
-npm test                           # rebuild all eight examples and run the tests
+npm test                           # rebuild all nine examples and run the tests
 npm run deploy:check               # bundle every example without uploading
 ```
 
@@ -97,7 +97,7 @@ Wait for readiness signals and repeat new tests in parallel before review.
 Keep generated builds, real account IDs and credentials out of commits.
 
 For proof changes, follow the [proof setup](docs/guide.md#prove-it-optional)
-and run `npm run check:examples`. It proves the eight standard example entry
+and run `npm run check:examples`. It proves the nine standard example entry
 points, the two optional services, the isolated version handler, the project
 template and the Rattle benchmark. KV and RPC use `src/checked.rs`
 for normal builds. Only `npm run build:fixtures` compiles their intentionally

@@ -472,7 +472,7 @@ object must remember across restarts goes in its storage. [`examples/events`](..
 
 | Layer | Evidence | Remaining limits |
 | --- | --- | --- |
-| Rattle handlers | [Source checks](../.github/workflows/check.yml) for 13 entry points, including all ten examples | No panics or undefined behavior under the printed assumptions. Functional properties require explicit contracts. |
+| Rattle handlers | [Source checks](../.github/workflows/check.yml) for 14 entry points, including all eleven examples | No panics or undefined behavior under the printed assumptions. Functional properties require explicit contracts. |
 | Event delivery | [Model](../check/serve.rs) checks each registered handler with arbitrary input | Actual routing, callback order and deferred execution live outside the model. |
 | JavaScript host and bindings | [Workerd tests](../test), including [signals](../test/signals.test.mjs) and [signing](../test/signing.test.mjs) | These tests cover selected cases. [Service coverage](#what-is-covered) distinguishes live tests, stand-ins and gaps. |
 | Deployed Wasm | Runtime tests and Wrangler bundle checks | [Rattled’s Wasm proof inventory](https://github.com/disturbing/Rattled/blob/main/rattle/compiler/backend/wasm/PROOF.md) covers parts of the compiler. Whole-module generation, `wasm-opt` and host execution remain outside the verdict. |

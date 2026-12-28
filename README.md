@@ -86,9 +86,10 @@ npx wrangler deploy
 | A parameterized Hyperdrive query | [PostgreSQL](examples/postgres) · Local database test with Docker |
 | An HTTP service in a Container | [Containers](examples/containers) · Local binary echo |
 | A function with a checked contract | [Rules](examples/rules/src/limits.rt) · [Proof guide](docs/guide.md#prove-it-optional) |
+| A page with a small API | [Public demo](examples/demo) · Rate limits and a vote count |
 
 **Early preview.** APIs may change. [Source checks](docs/guide.md#prove-it-optional)
-cover the Rattle handlers in all ten examples using a model of event delivery.
+cover the Rattle handlers in all eleven examples using a model of event delivery.
 The [proof coverage table](docs/guide.md#what-the-verdict-covers) explains why the WebAssembly output and JavaScript host remain unproved.
 See [binding coverage](docs/guide.md#what-is-covered) and [benchmarks](docs/performance.md).
 
