@@ -131,6 +131,13 @@ pub fn request_cf(name: &str) -> Result<Option<String>, Error> {
     optional_text(53, name)
 }
 
+/// Let Cloudflare send this request to the origin on an uncaught handler failure.
+/// Use only on routes that can safely bypass this Worker. Consumed bodies cannot be replayed.
+pub fn pass_through_on_exception() -> Result<(), Error> {
+    wire::call(55, &[])?;
+    Ok(())
+}
+
 /// A KV namespace, by the name of its binding.
 pub struct Kv {
     binding: String,

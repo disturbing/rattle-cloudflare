@@ -39,6 +39,11 @@ fn route(request: Request, body: Stream) -> Result<Response, Error> {
         return orders(&request.method, rest, body);
     }
     Ok(match path.as_str() {
+        // Only opt in on a public route that the origin can serve by itself.
+        "/public" if request.method == "GET" => {
+            worker::pass_through_on_exception()?;
+            Response::text(200, "served by the Worker")
+        }
         "/json" => json(&Json::parse(&whole_text(body)?)?),
         "/count" => {
             let mut parts = 0;

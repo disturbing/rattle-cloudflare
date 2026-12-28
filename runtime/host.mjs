@@ -592,6 +592,18 @@ Object.assign(operations, {
     const [url, init] = outgoing(fields);
     return received(state, await fetch(url, { ...init, redirect: 'manual' }));
   },
+  // Fail open only when requested by this fetch handler and accepted by the runtime.
+  55: async (state) => {
+    if (!state.request || state.storage || typeof state.context?.passThroughOnException !== 'function') {
+      throw new Error('passThroughOnException needs a Worker fetch context');
+    }
+    if (state.request.bodyUsed) throw new Error('the request body was already consumed');
+    if (!state.passThrough) {
+      state.context.passThroughOnException();
+      state.passThrough = true;
+    }
+    return [OK, []];
+  },
   // Read one field on demand. Keep incoming metadata off the outgoing request and its headers.
   53: async ({ request }, [name]) => {
     const cf = request?.cf, key = text(name);
@@ -844,7 +856,9 @@ async function start(module, state) {
 async function respond(module, state) {
   const error = await start(module, state);
   if (state.response) return state.response;
-  log(error ?? new Error('the program ended without a response'));
+  const failure = error ?? new Error('the program ended without a response');
+  if (state.passThrough) throw failure;
+  log(failure);
   return new Response('Internal Server Error', { status: 500 });
 }
 
