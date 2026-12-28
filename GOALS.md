@@ -73,7 +73,8 @@ toolchain. Include JSON, primes, startup time and compressed module size.
 - stage: later
 - scope: bin, toolchain.json, .github/workflows
 
-Verify downloaded archives and run the examples on each host without Docker.
+- [ ] Build and test the examples with the verified [Windows x64 toolchain](toolchain.json) in CI.
+- [ ] Verify a native Intel Mac archive and run the examples without Docker.
 
 ## G-007: Expand streaming and event handling
 - status: open

@@ -8,14 +8,31 @@ import { join } from 'node:path';
 export const pins = JSON.parse(readFileSync(new URL('../toolchain.json', import.meta.url), 'utf8'));
 
 // The systems that the compiler runs on. Elsewhere, the one for x86-64 Linux runs in Docker.
-const systems = { 'linux-x64': 'x86_64-linux', 'linux-arm64': 'arm64-linux', 'darwin-arm64': 'arm64-macos' };
+const systems = { 'win32-x64': 'x86_64-windows', 'linux-x64': 'x86_64-linux', 'linux-arm64': 'arm64-linux', 'darwin-arm64': 'arm64-macos' };
 const system = process.env.RATTLE_CLOUDFLARE_DOCKER ? undefined : systems[`${process.platform}-${process.arch}`];
 export const native = system !== undefined;
 
 export const cache = process.env.RATTLE_CLOUDFLARE_CACHE ?? join(homedir(), '.cache', 'rattle-cloudflare');
 
+export const executable = (home) => join(home, 'bin', process.platform === 'win32' ? 'rattle.exe' : 'rattle');
+
+// The native build and long-lived compiler must use the same interfaces in dependency order.
+export function wasmCrates(home, worker) {
+  const names = ['core', 'os', 'access', 'global', 'alloc', 'heap', 'std'];
+  const prebuilt = existsSync(join(home, 'lib/wasm32/std.rti'));
+  let below = '';
+  const crates = names.map((name) => {
+    const path = prebuilt ? join(home, 'lib/wasm32', `${name}.rti`) : join(home, 'library', name, 'src/lib.rt') + below;
+    below += `,${name}`;
+    return `${name}=${path}`;
+  });
+  return { names, args: ['--library-crates', names.join(), ...crates, `worker=${worker}${below}`] };
+}
+
 export async function toolchain() {
-  const name = `rattle-${pins.release}-${system ?? 'x86_64-linux'}`, { url, sha256 } = pins.archives[system ?? 'x86_64-linux'];
+  const host = system ?? 'x86_64-linux';
+  const { url, sha256, release = pins.release } = pins.archives[host];
+  const name = `rattle-${release}-${host}`;
   const home = join(cache, name);
   if (existsSync(home)) return home;
   mkdirSync(cache, { recursive: true });
@@ -30,7 +47,7 @@ export async function toolchain() {
     if (found !== sha256) throw new Error(`${url}: SHA-256 is ${found}, expected ${sha256}`);
     // The rest is for proofs and for other targets, and more than half of it all.
     const wanted = ['bin', 'lib/wasm32', 'BUILD-INFO', 'LICENSE', 'NOTICE', 'notices'].map((part) => `${name}/${part}`);
-    const { status, stderr, error } = spawnSync('tar', ['-xJf', '-', '-C', work, ...wanted], { input: bytes, encoding: 'utf8' });
+    const { status, stderr, error } = spawnSync('tar', [url.endsWith('.zip') ? '-xf' : '-xJf', '-', '-C', work, ...wanted], { input: bytes, encoding: 'utf8' });
     if (status !== 0) throw new Error(`can't unpack the compiler. This needs \`tar\` and, on Linux, \`xz\` (the package xz-utils or xz).\n${stderr || error?.message}`);
     try {
       renameSync(join(work, name), home);

@@ -7,7 +7,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { askSession, dev } from './dev.mjs';
-import { cache, native, pins, toolchain } from './toolchain.mjs';
+import { cache, executable, native, pins, toolchain, wasmCrates } from './toolchain.mjs';
 
 // Exports the module's mutable globals, so that the host can put a finished instance back as it was when new, and reuse it.
 // That needs memory and globals to be all that a program can change, so a module that changes more is left as it is.
@@ -113,8 +113,8 @@ function refuse(message) {
 }
 
 // Runs the compiler. What it writes on standard error is shown, and kept in case it fails.
-function compile(program, parameters) {
-  const { status, signal, stderr, error } = spawnSync(program, parameters, { stdio: ['ignore', 'inherit', 'pipe'], encoding: 'utf8', maxBuffer: 1 << 28 });
+function compile(program, parameters, env = process.env) {
+  const { status, signal, stderr, error } = spawnSync(program, parameters, { env, stdio: ['ignore', 'inherit', 'pipe'], encoding: 'utf8', maxBuffer: 1 << 28 });
   if (error) refuse(`rattle-cloudflare: can't run ${program}: ${error.message}\n`);
   // Paths as seen from here. In the container the program is in /app.
   const source = native ? join(dirname(root), '/') : '/app/';
@@ -204,11 +204,13 @@ if (quick?.module) {
   writeFileSync(raw, quick.module);
 } else {
   const home = own ? resolve(own) : await toolchain();
-  // Only a folder without a compiled library uses this.
-  const library = join(cache, 'own-library', createHash('sha256').update(own ? readFileSync(join(home, 'bin/rattle')) : pins.release).digest('hex').slice(0, 32));
   const level = values.optimize ? '-O3' : '';
   if (native) {
-    compile(join(here, 'bin/compile.sh'), [home, join(here, 'worker/src/lib.rs'), root, out, library, level]);
+    const compiler = executable(home);
+    const { args, names } = wasmCrates(home, join(here, 'worker/src/lib.rs'));
+    const version = createHash('sha256').update(own ? readFileSync(compiler) : basename(home)).digest('hex').slice(0, 32);
+    compile(compiler, ['build', '--unproved', '--target', 'wasm32', ...(level ? [level] : []), '--crate-name', 'app', '--output', raw,
+      ...args, `app=${root},${names.join()},worker`], { ...process.env, RATTLE_CACHE: join(cache, 'own-library', version) });
   } else {
     // On Linux, what the container writes belongs to its user, and nobody else may read the module.
     const user = process.platform === 'linux' ? ['--user', `${process.getuid()}:${process.getgid()}`] : [];

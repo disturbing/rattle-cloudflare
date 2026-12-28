@@ -79,7 +79,8 @@ reproduction for bug fixes and update the guide if an API changes.
 
 Workers deployed to Cloudflare always run on a new enough workerd. The minimum matters for local and self-hosted ones.
 
-The compiler runs directly on Macs with Apple silicon, on x86-64 Linux with AVX2 and on ARM64 Linux. On Windows and other computers it runs in Docker for now.
+The compiler runs directly on Macs with Apple silicon, on x86-64 Linux with AVX2 and on ARM64 Linux. Windows x64 with AVX2 uses the Windows compiler and the system `tar.exe` to extract the verified ZIP. The Windows build is a separate upstream prerelease. The checker runs on the pinned Linux and Apple silicon proof toolchain.
+Other platforms use Docker.
 `RATTLE_CLOUDFLARE_DOCKER=1` uses Docker anywhere.
 
 To use another compiler than the pinned one, name its folder in `RATTLE_CLOUDFLARE_COMPILER`: an unpacked release, or any folder with

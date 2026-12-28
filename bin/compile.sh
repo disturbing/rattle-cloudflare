@@ -1,7 +1,7 @@
 #!/bin/bash
 # compile.sh COMPILER WORKER_CRATE APP_ROOT OUT LIBRARY_CACHE LEVEL: Rattle source to OUT/raw.wasm. COMPILER is an unpacked
 # release of disturbing/rattle, or a folder with `bin/rattle` and `library/`. That has no compiled library, so it's kept in
-# LIBRARY_CACHE. This is the only file that knows how the compiler is called.
+# LIBRARY_CACHE. Only Docker uses this script. bin/toolchain.mjs builds the native argument list.
 set -euo pipefail
 compiler=$1 worker=$2 app=$3 out=$4 cache=$5 level=$6
 

@@ -3,17 +3,17 @@
 // socket. Whenever it can't answer, they compile as they do without it.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { connect, createServer } from 'node:net';
 import { constants, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { executable, wasmCrates } from './toolchain.mjs';
 
 const here = dirname(dirname(fileURLToPath(import.meta.url)));
 const variable = 'RATTLE_CLOUDFLARE_SESSION';
-const library = ['core', 'os', 'access', 'global', 'alloc', 'heap', 'std'];
 
 // Asks the session for a dev build. Gives `{ module }`, the Wasm bytes, or `{ message }` if the program doesn't compile, or nothing if there
 // is no session or it can't tell.
@@ -62,16 +62,10 @@ class Compiler {
   }
 
   start() {
-    const crates = [];
-    const prebuilt = existsSync(join(this.home, 'lib/wasm32/std.rti'));
-    let below = '';
-    for (const name of library) {
-      const path = prebuilt ? join(this.home, 'lib/wasm32', `${name}.rti`) : join(this.home, 'library', name, 'src/lib.rt') + below;
-      crates.push(`${name}=${path}`);
-      below += `,${name}`;
-    }
-    const child = spawn(join(this.home, 'bin/rattle'), ['build', '--serve', '--unproved', '--target', 'wasm32', '--cache', join(this.cache, 'session'),
-      '--library-crates', library.join(), ...crates, `worker=${join(here, 'worker/src/lib.rs')}${below}`], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const { names, args } = wasmCrates(this.home, join(here, 'worker/src/lib.rs'));
+    this.uses = [...names, 'worker'];
+    const child = spawn(executable(this.home), ['build', '--serve', '--unproved', '--target', 'wasm32', '--cache', join(this.cache, 'session'),
+      ...args], { stdio: ['pipe', 'pipe', 'pipe'] });
     this.child = child;
     const end = () => {
       if (this.child !== child) return;
@@ -116,7 +110,7 @@ class Compiler {
         this.waiting.set(id, done);
         this.child.stdin.write(`${JSON.stringify({
           id, do: 'build', sources, output, level: 'dev', kind: 'program', main: 'app',
-          crates: [{ name: 'app', root: basename(root), uses: [...library, 'worker'] }],
+          crates: [{ name: 'app', root: basename(root), uses: this.uses }],
         })}\n`);
       });
     } finally {
