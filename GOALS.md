@@ -82,9 +82,14 @@ Verify downloaded archives and run the examples on each host without Docker.
 - stage: later
 - scope: worker/src, runtime, examples, test
 
-Track `passThroughOnException`, streamed R2 objects, HTMLRewriter, Workflow
-rollbacks, `connect` and streaming tail handlers. Add a runnable example and
-a workerd test for each feature.
+Add a runnable example and a workerd test for each feature.
+
+- [ ] `passThroughOnException`
+- [x] [Streamed R2 downloads](docs/guide.md#stream-an-r2-download)
+- [ ] HTMLRewriter
+- [ ] Workflow rollbacks
+- [ ] `connect`
+- [ ] Streaming tail handlers
 
 ## G-008: Support richer RPC values
 - status: open

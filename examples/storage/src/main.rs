@@ -1,4 +1,5 @@
 //! Variables, R2 and D1.
+//! GET /downloads/KEY streams an R2 object straight to the client.
 //! GET /variables/NAME; GET, PUT and DELETE /files/KEY; POST /notes adds the body as a note, and GET /notes lists them.
 
 use worker::{D1, Error, Kv, R2, Request, Response, Value, serve, variable};
@@ -23,6 +24,15 @@ fn route(request: &Request) -> Result<Response, Error> {
     }
     if let Some(key) = request.path().strip_prefix("/files/") {
         return file(request, key);
+    }
+    if request.method == "GET" {
+        if let Some(key) = request.path().strip_prefix("/downloads/") {
+            let Some(object) = R2::new("FILES").get_streamed(key)? else {
+                return Ok(Response::text(404, "no such file"));
+            };
+            let kind = if object.content_type.is_empty() { "application/octet-stream" } else { object.content_type.as_str() };
+            return Ok(Response::stream(200, kind, object.body));
+        }
     }
     match (request.method.as_str(), request.path()) {
         ("POST", "/notes") => add(request),

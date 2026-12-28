@@ -1,6 +1,6 @@
 //! R2 buckets.
 
-use crate::{Error, Keys, keys, text, wire};
+use crate::{Error, Keys, Stream, keys, text, wire};
 
 /// A bucket, by the name of its binding.
 pub struct R2 {
@@ -13,6 +13,12 @@ pub struct Object {
     pub content_type: String,
 }
 
+pub struct StreamedObject {
+    pub body: Stream,
+    /// Empty if the object has none.
+    pub content_type: String,
+}
+
 impl R2 {
     pub fn new(binding: &str) -> R2 {
         R2 { binding: String::from(binding) }
@@ -20,6 +26,15 @@ impl R2 {
 
     pub fn get(&self, key: &str) -> Result<Option<Object>, Error> {
         object(wire::call(7, &[self.binding.as_bytes(), key.as_bytes()])?)
+    }
+
+    /// Pass the body straight to `Response::stream`, or read it in parts with `Stream::next`.
+    pub fn get_streamed(&self, key: &str) -> Result<Option<StreamedObject>, Error> {
+        let Some(fields) = wire::call(54, &[self.binding.as_bytes(), key.as_bytes()])? else {
+            return Ok(None);
+        };
+        let mut fields = fields.into_iter();
+        Ok(Some(StreamedObject { body: Stream::new(text(fields.next())), content_type: text(fields.next()) }))
     }
 
     /// Only this many bytes of the object, from this one on.

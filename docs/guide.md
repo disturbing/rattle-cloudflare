@@ -20,6 +20,7 @@ imitation of the service. **Untested** should work by its documentation, but nob
 | Bindings and calls | How | Tested |
 |---|---|---|
 | KV, R2, D1, queues, Durable Objects, service bindings, variables, secrets | `Kv`, `R2`, `D1`, `Queue`, `DurableObjects`, `Service`, `variable` | workerd, live |
+| Streamed R2 downloads | [`R2::get_streamed`](#stream-an-r2-download) | workerd |
 | Workflows | `Workflows` starts and asks; `Steps` does steps, retries, sleeps, waits for events | workerd, live |
 | Methods of other Workers and of Durable Objects, and serving them (RPC) | `Binding`, `DurableObjects::call`, `Worker::method`, `Worker::object_method` | workerd, live |
 | Workers AI, AI Gateway | `Ai`: `run`, `run_streamed`, `gateway` | stand-in, live |
@@ -85,6 +86,25 @@ fn main() {
 
 There are also `.workflow("Order", order)`, `.email(receive)`, `.tail(watch)`, `.websocket(..)` for a Durable Object, and
 `.fetch_streamed(handle)`, which gives a request's body in parts.
+
+### Stream an R2 download
+
+Use `get_streamed` to forward an object without copying its bytes into Wasm.
+The [storage example](../examples/storage/src/main.rs) serves the same key
+through `/files/KEY` (buffered) and `/downloads/KEY` (streamed).
+
+```rust
+let Some(object) = R2::new("FILES").get_streamed(key)? else {
+    return Ok(Response::text(404, "no such file"));
+};
+let kind = if object.content_type.is_empty() { "application/octet-stream" } else { object.content_type.as_str() };
+Ok(Response::stream(200, kind, object.body))
+```
+
+An empty object still has a body. Only a missing key gives `None`.
+To process chunks yourself, call `object.body.next()?` until it returns
+`None`, or call `object.body.cancel()?` to stop early. Once you start
+reading, you can no longer pass that stream to `Response::stream`.
 
 ### Methods for other Workers (RPC)
 
