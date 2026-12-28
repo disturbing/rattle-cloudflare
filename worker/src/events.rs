@@ -9,7 +9,7 @@ use crate::rpc::{self, Arguments, Method, ObjectMethod};
 use crate::sockets::{Handlers, Socket, SocketMessage};
 use crate::streams::{Body, Stream};
 use crate::workflows::{self, Steps, WorkflowEvent};
-use crate::{Error, Headers, Request, Response, Source, headers, push_headers, request, text, wire};
+use crate::{Email, Error, Request, Response, Scheduled, Source, incoming, push_headers, request, text, wire};
 
 /// A Worker's handlers. `run` calls the one for the event that this program was started for.
 pub struct Worker {
@@ -23,22 +23,6 @@ pub struct Worker {
     workflows: Vec<workflows::Class>,
     methods: Vec<Method>,
     object_methods: Vec<ObjectMethod>,
-}
-
-/// An email that came in. `Binding::email()` can forward it, reply to it or reject it.
-pub struct Email {
-    pub from: String,
-    pub to: String,
-    pub headers: Headers,
-    /// The whole message, as it came.
-    pub raw: Vec<u8>,
-}
-
-/// A cron event.
-pub struct Scheduled {
-    pub cron: String,
-    /// When it was due, in milliseconds since 1970.
-    pub time: u64,
 }
 
 /// A Worker that only answers requests.
@@ -161,9 +145,7 @@ impl Worker {
         let kind = text(event.next());
         if kind == "fetch" {
             if let Some(handler) = self.fetch_streamed {
-                let mut request = request(event);
-                let body = Stream::new(text(Some(request.body)));
-                request.body = Vec::new();
+                let (request, body) = incoming::streamed(event);
                 return respond(handler(request, body));
             }
         }
@@ -172,9 +154,7 @@ impl Worker {
                 respond(handler(request(event)))
             }
             ("scheduled", _, Some(handler), _) => {
-                let cron = text(event.next());
-                let time = text(event.next()).parse::<u64>().unwrap_or(0);
-                handler(Scheduled { cron, time })
+                handler(incoming::scheduled(event))
             }
             ("queue", _, _, Some(handler)) => handler(queues::batch(event)),
             ("object", _, _, _) => objects::run(&self.objects, &self.object_methods, event),
@@ -182,10 +162,7 @@ impl Worker {
             ("workflow", _, _, _) => workflows::run(&self.workflows, event),
             ("email", _, _, _) if self.email.is_some() => {
                 let handler = self.email.expect("there is a handler");
-                let from = text(event.next());
-                let to = text(event.next());
-                let raw = event.next().unwrap_or(Vec::new());
-                handler(Email { from, to, headers: headers(event), raw })
+                handler(incoming::email(event))
             }
             ("tail", _, _, _) if self.tail.is_some() => match Json::parse(&text(event.next())) {
                 Ok(events) => (self.tail.expect("there is a handler"))(events),

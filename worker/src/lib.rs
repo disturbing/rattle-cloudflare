@@ -4,6 +4,7 @@
 mod bindings;
 mod d1;
 mod events;
+mod incoming;
 mod json;
 mod json_value;
 mod later;
@@ -19,7 +20,8 @@ mod workflows;
 
 pub use bindings::{Ai, Answer, Binding, Cache, Call, Dispatch, RateLimit, Workflows};
 pub use d1::{D1, Rows, Value};
-pub use events::{Email, Scheduled, Worker, serve};
+pub use events::{Worker, serve};
+pub use incoming::{Email, Scheduled};
 pub use json::{Json, JsonRef};
 pub use later::wait_until;
 pub use objects::{DurableObjects, ObjectContext};
