@@ -53,7 +53,8 @@ Compare the [benchmark suite](bench/README.md) before and after on the same
 toolchain. Include JSON, primes, startup time and compressed module size.
 
 - [x] Write [JSON control escapes](bench/README.md#json-control-escapes) without temporary strings.
-- [ ] Reduce CPU time on the standard JSON and prime sieve workloads.
+- [x] Reduce CPU time on the [prime sieve](bench/README.md#prime-sieve) with checked lookups.
+- [ ] Reduce CPU time on the standard JSON workload.
 
 ## G-005: Extend source proofs to more Workers
 - status: open

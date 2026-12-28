@@ -1,0 +1,41 @@
+// Check the benchmark answers in workerd without putting timings in CI.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { workloads } from '../bench/workloads.mjs';
+
+test('the benchmark Worker counts primes before and after processing the orders', async () => {
+  const build = realpathSync(mkdtempSync(join(tmpdir(), 'rattle-bench-test-')));
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  let worker;
+  try {
+    execFileSync(process.execPath, [join(root, 'bin/rattle-cloudflare.mjs'), 'build',
+      join(root, 'bench/rattle/src/main.rs'), '--out', build], { stdio: 'pipe' });
+    worker = new Miniflare(convertV4MiniflareOptions({
+      modulesRoot: build,
+      modules: [
+        { type: 'ESModule', path: join(build, 'shim.mjs') },
+        { type: 'ESModule', path: join(build, 'host.mjs') },
+        { type: 'CompiledWasm', path: join(build, 'app.wasm') },
+      ],
+      compatibilityDate: '2026-12-17',
+      cf: {},
+    }));
+
+    const { primes, json } = workloads;
+    for (const { path, body, answer } of [primes, json, primes]) {
+      const reply = await worker.dispatchFetch(`http://worker.test${path}`, { method: body ? 'POST' : 'GET', body });
+      assert.equal(reply.status, 200, path);
+      if (path === json.path) assert.deepEqual(await reply.json(), JSON.parse(answer));
+      else assert.equal(await reply.text(), answer);
+    }
+  } finally {
+    await worker?.dispose();
+    rmSync(build, { recursive: true, force: true });
+  }
+});

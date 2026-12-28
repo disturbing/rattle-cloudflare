@@ -71,13 +71,13 @@ fn primes(limit: usize) -> u32 {
     let mut composite = vec![0u8; limit];
     let mut count = 0;
     let mut n = 2;
-    while n < limit {
-        if composite[n] == 0 {
+    while let Some(mark) = composite.get(n) {
+        if *mark == 0 {
             count += 1;
             // Past the root there is nothing to cross out, and n * n might not fit in 32 bits.
             let mut multiple = if n <= limit / n { n * n } else { limit };
-            while multiple < limit {
-                composite[multiple] = 1;
+            while let Some(slot) = composite.get_mut(multiple) {
+                *slot = 1;
                 multiple += n;
             }
         }
