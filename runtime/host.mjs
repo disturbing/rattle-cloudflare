@@ -309,6 +309,64 @@ function base64url(data) {
   return encoded.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 }
 
+// Passing a runtime-created Request.signal directly to a stub can leave the
+// object waiting after the client disconnects. Forward the abort explicitly.
+async function objectFetch(state, stub, fields) {
+  const [url, init] = outgoing(fields);
+  const signal = !state.response && state.request?.signal;
+  if (!signal) return received(state, await stub.fetch(url, init));
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal.aborted) abort();
+  else signal.addEventListener('abort', abort, { once: true });
+  try {
+    return await received(state, await stub.fetch(url, { ...init, signal: controller.signal }));
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
+// One queue per name on this live object only. No signals are buffered.
+// A Set preserves arrival order and lets a disconnected request unlink itself.
+function waitForSignal({ signals, request }, [key, ms]) {
+  if (!signals || !request) throw new Error('only a Durable Object fetch can wait for a signal');
+  const name = text(key), delay = Number(text(ms)), signal = request.signal;
+  if (!Number.isInteger(delay) || delay < 0 || delay > 0x7fffffff) throw new Error('invalid signal timeout');
+  if (signal.aborted) throw new Error('request disconnected');
+  if (!delay) return [ABSENT, []];
+  return new Promise(resolve => {
+    const queue = signals.get(name) ?? new Set();
+    const finish = result => {
+      if (!queue.delete(wake)) return;
+      if (!queue.size) signals.delete(name);
+      clearTimeout(timer);
+      signal.removeEventListener('abort', leave);
+      resolve(result);
+    };
+    const wake = () => finish([OK, []]);
+    const leave = () => finish([FAILED, ['request disconnected']]);
+    const timer = setTimeout(() => finish([ABSENT, []]), delay);
+    signal.addEventListener('abort', leave, { once: true });
+    queue.add(wake);
+    signals.set(name, queue);
+  });
+}
+
+function signalQueue({ signals }, [key, action]) {
+  if (!signals) throw new Error('only a Durable Object has signals');
+  const queue = signals.get(text(key));
+  const mode = text(action);
+  if (mode === 'count') return [OK, [String(queue?.size ?? 0)]];
+  if (mode !== 'one' && mode !== 'all') throw new Error('invalid signal action');
+  let count = 0;
+  for (const wake of queue ?? []) {
+    wake();
+    count++;
+    if (mode === 'one') break;
+  }
+  return [OK, [String(count)]];
+}
+
 // Each takes the call's fields, and gives the reply's status and fields.
 const operations = {
   // The event that the program was started for: its kind, then what that kind has.
@@ -425,7 +483,7 @@ Object.assign(operations, {
     received(state, await binding(state.env, text(name), 'fetch').fetch(...outgoing(request))),
   13: async (state, [name, object, ...request]) => {
     const objects = binding(state.env, text(name), 'idFromName');
-    return received(state, await objects.get(objects.idFromName(text(object))).fetch(...outgoing(request)));
+    return objectFetch(state, objects.get(objects.idFromName(text(object))), request);
   },
   // A Durable Object's own storage: get, put, delete, SQL, and its alarm (milliseconds since 1970).
   14: async (state, [key]) => {
@@ -714,6 +772,8 @@ Object.assign(operations, {
   61: (state, fields) => hmac(state, fields, true),
   62: signRs256,
   63: (_, [data]) => [OK, [base64url(data)]],
+  64: waitForSignal,
+  65: signalQueue,
   // Read one field on demand. Keep incoming metadata off the outgoing request and its headers.
   53: async ({ request }, [name]) => {
     const cf = request?.cf, key = text(name);
@@ -1086,8 +1146,9 @@ export const createObject = (module, name) => class extends DurableObject {
   constructor(context, env) {
     super(context, env);
     const { id, storage } = context;
+    const signals = new Map();
     this[STATE] = (event) =>
-      ({ env, context, storage, event: async () => ['object', name, id.name ?? id.toString(), ...await event()] });
+      ({ env, context, storage, signals, event: async () => ['object', name, id.name ?? id.toString(), ...await event()] });
     return withMethods(this, (method, values) => {
       const state = this[STATE](async () => ['rpc', method, 'null', ...packed]), packed = pack(state, values);
       return callMethod(module, state);

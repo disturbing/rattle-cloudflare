@@ -135,12 +135,11 @@ and the rules example. G-005 extends these checks to event handlers.
 - [x] [Verify a webhook and sign a GitHub App token](docs/guide.md#sign-and-verify-with-web-crypto). [Test in workerd](test/signing.test.mjs) with GitHub’s vector, modified bytes, missing headers and Node verification.
 
 ## G-013: Hold a request in a Durable Object until another one wakes it
-- status: open
+- status: done
 - group: Worker APIs
 - scope: runtime/host.mjs, worker/src/objects.rs, examples, test, docs/guide.md
-- why: A client that can't open a WebSocket can wait for work with one long request instead of asking again and again.
 
-- [ ] A Durable Object's handler waits for a named signal or a time limit, while the object goes on handling other requests.
-- [ ] Another request to the same object sends the signal, and the waiting one answers at once. One signal can wake one or all.
-- [ ] A client that disconnects ends its wait. Nothing is kept for it.
-- [ ] Test in workerd with two waiting requests, one signal, a time limit and a disconnect. Assert the order of events, not the time they took.
+- [x] [Wait for a named signal or timeout](docs/guide.md#wait-for-a-durable-object-signal) while other requests run.
+- [x] [Wake the oldest waiter or everyone](examples/events/src/main.rs) on the same object and topic.
+- [x] Remove disconnected requests, abort listeners and timers.
+- [x] [Exercise concurrency, timeout and disconnects in workerd](test/signals.test.mjs) using queue state and a real HTTP connection.

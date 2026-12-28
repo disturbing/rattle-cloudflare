@@ -107,6 +107,7 @@ Name the binding in `wrangler.jsonc`, and use that name in the code. `wrangler.j
 |---|---|
 | KV, R2, D1, queues | `Kv`, `R2`, `D1` (`query`, `execute`, `batch`), `Queue` |
 | Durable Objects | `DurableObjects::new("ROOMS")`: `.fetch(name, &request)`, `.call(name, method, vec![..]).json()?`; inside, `ObjectContext` |
+| Long polling | In a Durable Object fetch, `object.wait_for_signal("topic", 30000)?`. Wake with `wake_one` or `wake_all`. Signals are ephemeral. |
 | Methods of another Worker | `Binding::new("MATHS").call("add", vec![..]).json()?` |
 | Variables and secrets | `variable("NAME")?` |
 | Web Crypto | `worker::crypto::{sha256, hmac_sha256, verify_hmac_sha256, sign_rs256, base64url}`. Pass a fixed secret binding name for HMAC and RSA. See `examples/signing`. |

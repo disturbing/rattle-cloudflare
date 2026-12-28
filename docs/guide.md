@@ -15,6 +15,7 @@ imitation of the service. **Untested** should work by its documentation, but nob
 | Streaming tails | [`Worker::tail_stream`](#receive-streaming-traces) | workerd |
 | Cron, queues, email, tail | `.scheduled`, `.queue`, `.email`, `.tail` | workerd; cron and queues: live |
 | Durable Objects: requests, alarms, WebSockets | `.object`, `.websocket` | workerd, live |
+| [Long polling in Durable Objects](#wait-for-a-durable-object-signal) | `ObjectContext::wait_for_signal`, `wake_one`, `wake_all`, `waiting` | workerd |
 | Workflow rollbacks | [`Steps::run_with_rollback`](#roll-back-a-workflow-step) | workerd |
 | Workflows | `.workflow` | workerd, live |
 | Methods for other Workers (RPC) | `.method`, `.object_method` | workerd, live |
@@ -164,6 +165,57 @@ The module receives no parent bindings and its global outbound access is
 disabled. Only pass the request fields it needs. The [platform example](../examples/platform/src/main.rs)
 uses fixed source and sends just the body to `/child`. Its workerd test checks
 the response bytes, status, headers and absence of the parent's KV binding.
+
+### Wait for a Durable Object signal
+
+Use a long poll when a client needs one notification. The [events example](../examples/events/src/main.rs)
+forwards `/signals/<object>/<topic>` to a named Durable Object. While one fetch
+handler waits, another request can run on the same object.
+
+```rust
+if object.wait_for_signal("work", 30000)? {
+    // Recheck the durable queue for new work.
+}
+```
+
+Run `npm run build:events` and `npx wrangler dev --config examples/events/wrangler.jsonc`.
+In one terminal, start a wait.
+
+```sh
+curl http://localhost:8787/signals/inbox/work
+```
+
+In another terminal, confirm that the request is waiting before sending a signal.
+
+```sh
+curl 'http://localhost:8787/signals/inbox/work?waiting'
+curl -X POST http://localhost:8787/signals/inbox/work
+```
+
+| Request | ObjectContext method | Result |
+| --- | --- | --- |
+| GET | `wait_for_signal(topic, timeout_ms)` | `true` on wake, `false` on timeout. The demo returns `signalled` or `timeout`. |
+| GET with `?waiting` | `waiting(topic)` | Current number of waiters |
+| POST | `wake_one(topic)` | Wakes the oldest waiter and returns whether one was present |
+| PUT | `wake_all(topic)` | Wakes all current waiters and returns their count |
+
+The demo accepts `?timeout_ms=0` through `30000` and defaults to 30 seconds.
+The library accepts up to 2,147,483,647 ms. Zero returns immediately.
+A signal sent before a wait is lost. Waiters are local to one live object
+and topic. Keep important data in storage and check it again after wake or
+reconnect. Each pending request holds a suspended Wasm instance. Authenticate
+clients and limit concurrency before exposing these demo routes.
+
+Use a [compatibility date of 2026-11-17 or later](https://developers.cloudflare.com/workers/runtime-apis/request/#properties)
+or enable `enable_request_signal` on earlier supported runtimes. A foreground
+`DurableObjects::fetch` forwards client cancellation. When workerd reports
+a disconnect, the object removes the waiter and clears its timer. An interrupted
+wait returns an error if the handler can still run. A proxy that keeps the
+connection open can delay detection, so always set a finite timeout.
+
+The [HTTP tests](../test/signals.test.mjs) use local workerd, including a real
+TCP reset. The Rattle checker covers the handler's source safety. It does
+not prove queue ordering, cancellation, timing or delivery in the JavaScript host.
 
 ### Sign and verify with Web Crypto
 
@@ -388,10 +440,21 @@ Response::text(202, "accepted").then(send_mail, body)
 ### Names for the build
 
 Name the class of each Durable Object and Workflow to the build as well, with `--object Counter` and `--workflow Order`. Every event starts from the same clean state, so what an
-object has to remember goes in its storage. [`examples/events`](../examples/events/src/main.rs) has all of these, and
+object must remember across restarts goes in its storage. [`examples/events`](../examples/events/src/main.rs) has all of these, and
 [`examples/chat`](../examples/chat/src/main.rs) has WebSockets, and [`examples/platform`](../examples/platform/src/main.rs) has the rest.
 
 ## Prove it (optional)
+
+### What the verdict covers
+
+| Layer | Evidence | Remaining limits |
+| --- | --- | --- |
+| Rattle handlers | [Source checks](../.github/workflows/check.yml) for 13 entry points, including all ten examples | No panics or undefined behavior under the printed assumptions. Functional properties require explicit contracts. |
+| Event delivery | [Model](../check/serve.rs) checks each registered handler with arbitrary input | Actual routing, callback order and deferred execution live outside the model. |
+| JavaScript host and bindings | [Workerd tests](../test), including [signals](../test/signals.test.mjs) and [signing](../test/signing.test.mjs) | These tests cover selected cases. [Service coverage](#what-is-covered) distinguishes live tests, stand-ins and gaps. |
+| Deployed Wasm | Runtime tests and Wrangler bundle checks | [Rattled’s Wasm proof inventory](https://github.com/disturbing/Rattled/blob/main/rattle/compiler/backend/wasm/PROOF.md) covers parts of the compiler. Whole-module generation, `wasm-opt` and host execution remain outside the verdict. |
+
+### Check your Worker
 
 This works on Macs with Apple silicon and on x86-64 Linux. Install the compiler with the recorded proofs of its library, about 3 GB on disk:
 
@@ -463,8 +526,7 @@ which paths get each one and what the client receives after the host runs.
 - **Memory:** an isolate has 128 MB for all its requests. Each running request's instance has a stack of 1 MiB and a heap.
 - **Checked as it runs.** A wrong index or an overflow ends the request with a 500, as code is in Rattle's Rust dialect. The build refuses a
   `.rt` file without `#![dialect(Rust)]`, where they would go unnoticed.
-- **The WebAssembly isn't proved,** also when [`check`](#prove-it-optional) has proved the source. The compiler's WebAssembly backend is unproved, and `wasm-opt` and
-  the host are too. The plan is a proof of the backend in `disturbing/rattle`.
+- **Check the proof scope** before relying on a verdict. [See the coverage table](#what-the-verdict-covers).
 
 ## How it works
 

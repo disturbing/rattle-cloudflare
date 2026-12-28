@@ -21,6 +21,14 @@ fn handle(request: Request) -> Response {
 }
 
 fn route(request: &Request) -> Result<Response, Error> {
+    if let Some(path) = request.path().strip_prefix("/signals/") {
+        if let Some((name, topic)) = path.split_once('/') {
+            if !name.is_empty() && !topic.is_empty() {
+                return DurableObjects::new("COUNTERS").fetch(name, request);
+            }
+        }
+        return Ok(Response::text(400, "expected /signals/<object>/<topic>"));
+    }
     if let Some(name) = request.path().strip_prefix("/counters/") {
         return DurableObjects::new("COUNTERS").fetch(name, request);
     }
@@ -49,10 +57,44 @@ fn route(request: &Request) -> Result<Response, Error> {
 
 /// POST adds one, and logs it. GET gives the count. PUT sets an alarm for the time in its body.
 fn count(object: &ObjectContext, request: Request) -> Response {
+    if let Some(path) = request.path().strip_prefix("/signals/") {
+        if let Some((_, topic)) = path.split_once('/') {
+            return match signals(object, &request, topic) {
+                Ok(reply) => reply,
+                Err(_) => Response::text(500, "signal request failed"),
+            };
+        }
+    }
     match counted(object, &request) {
         Ok(text) => Response::text(200, &text),
         Err(error) => Response::text(500, &error.0),
     }
+}
+
+// /signals/<object>/<topic>. This demo has no authentication. Authorize
+// callers before letting them wait, count or wake requests in a real app.
+fn signals(object: &ObjectContext, request: &Request, topic: &str) -> Result<Response, Error> {
+    let body = match request.method.as_str() {
+        "GET" => {
+            let timeout = match request.url.split_once('?') {
+                None => 30000,
+                Some((_, "waiting")) => return Ok(Response::text(200, &object.waiting(topic)?.to_string())),
+                Some((_, query)) => match query.strip_prefix("timeout_ms=").and_then(|s| s.parse::<u32>().ok()) {
+                    Some(ms) if ms <= 30000 => ms,
+                    _ => return Ok(Response::text(400, "expected timeout_ms from 0 to 30000")),
+                },
+            };
+            if object.wait_for_signal(topic, timeout)? {
+                String::from("signalled")
+            } else {
+                String::from("timeout")
+            }
+        }
+        "POST" => object.wake_one(topic)?.to_string(),
+        "PUT" => object.wake_all(topic)?.to_string(),
+        _ => return Ok(Response::text(405, "use GET, POST or PUT")),
+    };
+    Ok(Response::text(200, &body))
 }
 
 fn counted(object: &ObjectContext, request: &Request) -> Result<String, Error> {
