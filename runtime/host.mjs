@@ -946,6 +946,11 @@ const handlers = (module) => ({
     event: async () =>
       ['email', email.from, email.to, new Uint8Array(await new Response(email.raw).arrayBuffer()), ...flat(email.headers)],
   }),
+  tailStream: async (onset, env) => {
+    const accept = (event) => run(module, { env, event: async () => ['tailStream', plain(event)] });
+    await accept(onset);
+    return accept;
+  },
   tail: (events, env) => run(module, { env, event: async () => ['tail', plain(events)] }),
 });
 

@@ -91,6 +91,9 @@ before(async () => {
           return new Response(result);
         }
       }`,
+    }, {
+      name: 'producer', modules: true, compatibilityDate: '2026-12-17', streamingTails: ['main'],
+      script: 'export default { fetch: () => new Response("produced") };',
     }, { name: 'stand-ins', modules: true, script: standIns, tails: ['main'], compatibilityDate: '2026-12-17' }],
   }));
   await worker.ready;
@@ -253,6 +256,14 @@ test('takes an email, and rejects one', async () => {
   assert.match(await seen.get('email:bob@example.com'), /Subject: hi\r\n\r\nhéllo\r\n$/);
   assert.match(await (await send('spam@example.com', 'eve@example.com')).text(), /no spam/);
   assert.equal(await seen.get('email:eve@example.com'), null);
+});
+
+test('receives onset and outcome from a streaming tail producer', async () => {
+  const producer = await worker.getWorker('producer');
+  assert.equal(await (await producer.fetch('https://producer.test/')).text(), 'produced');
+  const onset = await eventually(() => seen.get('trace:onset'), (value) => value !== null);
+  assert.ok(onset.length > 0);
+  assert.equal(await eventually(() => seen.get('trace:outcome'), (value) => value !== null), onset);
 });
 
 test("takes another Worker's trace events", async () => {

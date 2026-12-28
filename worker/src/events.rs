@@ -19,6 +19,7 @@ pub struct Worker {
     fetch_streamed: Option<fn(Request, Stream) -> Response>,
     connect: Option<fn(Connection) -> Result<(), Error>>,
     email: Option<fn(Email) -> Result<(), Error>>,
+    tail_stream: Option<fn(Json) -> Result<(), Error>>,
     tail: Option<fn(Json) -> Result<(), Error>>,
     objects: Vec<Class>,
     workflows: Vec<workflows::Class>,
@@ -40,6 +41,7 @@ impl Worker {
             fetch_streamed: None,
             connect: None,
             email: None,
+            tail_stream: None,
             tail: None,
             objects: Vec::new(),
             workflows: Vec::new(),
@@ -67,6 +69,12 @@ impl Worker {
 
     pub fn email(mut self, handler: fn(Email) -> Result<(), Error>) -> Worker {
         self.email = Some(handler);
+        self
+    }
+
+    /// Receives the onset and each subsequent trace event separately.
+    pub fn tail_stream(mut self, handler: fn(Json) -> Result<(), Error>) -> Worker {
+        self.tail_stream = Some(handler);
         self
     }
 
@@ -176,6 +184,10 @@ impl Worker {
                 let handler = self.email.expect("there is a handler");
                 handler(incoming::email(event))
             }
+            ("tailStream", _, _, _) => match self.tail_stream {
+                Some(handler) => handler(Json::parse(&text(event.next()))?),
+                None => Err(Error(String::from("this Worker has no streaming tail handler"))),
+            },
             ("tail", _, _, _) if self.tail.is_some() => match Json::parse(&text(event.next())) {
                 Ok(events) => (self.tail.expect("there is a handler"))(events),
                 Err(error) => Err(error),

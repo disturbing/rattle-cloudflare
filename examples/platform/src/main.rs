@@ -7,7 +7,14 @@ use worker::{
 };
 
 fn main() {
-    Worker::new().fetch_streamed(handle).connect(echo).email(receive).tail(watch).workflow("Order", order).run();
+    Worker::new()
+        .fetch_streamed(handle)
+        .connect(echo)
+        .email(receive)
+        .tail(watch)
+        .tail_stream(trace)
+        .workflow("Order", order)
+        .run();
 }
 
 // Echo binary data to the forwarding Worker, preserving each chunk.
@@ -216,6 +223,18 @@ fn receive(email: Email) -> Result<(), Error> {
         return Ok(());
     }
     Kv::new("SEEN").put(&format!("email:{}", email.to), &email.raw[..])
+}
+
+fn trace(record: Json) -> Result<(), Error> {
+    let kind = record.get("event").and_then(|event| event.get("type")).and_then(|name| name.as_text());
+    if let Some(name) = kind {
+        if name == "onset" || name == "outcome" {
+            if let Some(id) = record.get("invocationId").and_then(|value| value.as_text()) {
+                Kv::new("SEEN").put(&format!("trace:{name}"), id.as_bytes())?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn watch(events: Json) -> Result<(), Error> {
