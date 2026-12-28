@@ -139,7 +139,14 @@ const reviveBytes = (json, blobs) => JSON.parse(json, (_key, value) => {
   return blobs[index];
 });
 
-const plain = (value) => JSON.stringify(value, (_key, inner) => {
+const plain = (value, blobs) => JSON.stringify(value, (_key, inner) => {
+  if (blobs && inner !== null && typeof inner === 'object') {
+    if (inner instanceof ArrayBuffer) return { $bytes: blobs.push(new Uint8Array(inner)) - 1 };
+    if (ArrayBuffer.isView(inner)) return { $bytes: blobs.push(new Uint8Array(inner.buffer, inner.byteOffset, inner.byteLength)) - 1 };
+    if (Object.hasOwn(inner, '$bytes') && Object.keys(inner).length === 1) {
+      throw new TypeError('reserved $bytes object in binary binding result');
+    }
+  }
   if (typeof inner === 'bigint') return String(inner);
   if (inner instanceof Map) return Object.fromEntries(inner);
   if (inner instanceof ArrayBuffer) return [...new Uint8Array(inner)];
@@ -168,11 +175,13 @@ function pack(state, values) {
   return [json, ...blobs];
 }
 
-async function answer(state, value) {
+async function answer(state, value, keepBytes) {
   if (value instanceof Response) return [OK, ['response', ...(await received(state, value))[1]]];
   if (value instanceof ReadableStream) return [OK, ['stream', opened(state, value)]];
   if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return [OK, ['bytes', messageBody(value)]];
-  return [OK, ['json', plain(value)]];
+  const blobs = keepBytes ? [] : undefined;
+  const json = plain(value, blobs);
+  return [OK, blobs?.length ? ['json-bytes', json, ...blobs] : ['json', json]];
 }
 
 const targets = {
@@ -438,7 +447,8 @@ Object.assign(operations, {
   },
   // Any method of a binding, of the object's storage, of an email or of a cache: where, its name, the steps to the result
   // as JSON ({"call": method, "args": [...]} or {"get": property}), then blobs. The reply is what kind it is, and it.
-  32: async (state, [where, name, steps, ...blobs]) => {
+  56: (state, fields) => operations[32](state, fields, true),
+  32: async (state, [where, name, steps, ...blobs], keepBytes = false) => {
     if (!Object.hasOwn(targets, text(where))) throw new Error('no such target');
     let value = await targets[text(where)](state, text(name));
     const given = [];
@@ -448,10 +458,14 @@ Object.assign(operations, {
       value = call === undefined ? await value[get] : await value[call](...args);
       if (value !== null && typeof value === 'object') given.push(value);
     }
-    const reply = await answer(state, value);
-    // Another Worker goes on running for as long as what it gave us isn't disposed of. A stream is still to be read.
-    if (reply[1][0] !== 'stream') for (const thing of given.reverse()) thing[Symbol.dispose]?.();
-    return reply;
+    let reply;
+    try {
+      reply = await answer(state, value, keepBytes);
+      return reply;
+    } finally {
+      // Release the remote result even if serialization fails. Streams still have to be read.
+      if (reply?.[1][0] !== 'stream') for (const thing of given.reverse()) thing[Symbol.dispose]?.();
+    }
   },
   // Streams and TCP connections: read a part, write one, and end. No number means the response's own body.
   33: async (state, [id]) => {
