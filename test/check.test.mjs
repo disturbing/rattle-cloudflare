@@ -111,6 +111,28 @@ fn handle(_: Request) -> Response { Response::text(200, "x").then(job, Vec::new(
     'src/main.rs:4: this panics', 'src/other.rs:2: this index can be out of bounds');
 });
 
+test('proves owned Json lookups and refuses an unchecked type conversion', proves, (t) => {
+  const main = `use worker::{Json, Request, Response, serve};
+fn main() { serve(handle); }
+fn handle(request: Request) -> Response {
+    let fields = Json::object(vec![("GET", Json::text(request.path())), ("POST", Json::int(1))]);
+    let flags = Json::List(vec![Json::Bool(true)]);
+    if let (Some(flag), Some(value)) = (flags.at(request.body.len()), fields.get(&request.method)) {
+        if flag.as_bool() == Some(true) {
+            return Response::text(200, value.as_text().unwrap_or("missing"));
+        }
+    }
+    Response::text(404, "missing")
+}
+`;
+  const made = folder(t, { 'src/main.rs': main });
+  const { status, stdout, stderr } = check(made);
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /^PROVED: src\/main\.rs/);
+  writeFileSync(join(made, 'src/main.rs'), main.replace('unwrap_or("missing")', 'unwrap()'));
+  isRefused(check(made), 'src/main.rs:8: this `unwrap` can fail');
+});
+
 test('gives no verdict to a program that needs a part of `worker` with no proof', proves, (t) => {
   const json = `use worker::{Error, Json, Request, Response, serve};
 fn main() { serve(handle); }

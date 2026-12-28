@@ -5,6 +5,7 @@ mod bindings;
 mod d1;
 mod events;
 mod json;
+mod json_value;
 mod later;
 mod objects;
 mod queues;

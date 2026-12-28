@@ -169,7 +169,11 @@ which paths get each one and what the client receives after the host runs.
 - **It covers the source,** not the Wasm file, `wasm-opt` or the host. It reads the library as x86-64 programs use it. WebAssembly has its own
   version of one part, `mul_add` for floats, which `sin`, `exp` and others use, and no proof covers that. It doesn't cover running out of stack, memory or time either.
 - **Each pass lists what it assumes,** such as the simple stand-in that it uses for `serve`.
-- **It takes Workers that use `serve`.** It refuses those that use `Worker::new()`, `Json` or `Binding`, since these have no proofs yet.
+- **Use `serve` for checked Workers.** You can construct [owned JSON values](../worker/src/json_value.rs) with
+  `Json::text`, `Json::int` and `Json::object`, then inspect them with `get`, `at`, `as_text` and `as_bool`.
+  Handle `None` for missing keys, out-of-range indices and unexpected types. For example, `value.as_text().unwrap_or("missing")`
+  supplies a fallback when the value is a number.
+- **Still outside the proof** are `Json::parse`, `Json::write`, `Json::as_i64`, `JsonRef`, `Worker::new()` and `Binding`.
 - **The first check takes about a minute,** and one after an edit 7 to 14 seconds.
 
 ## Good to know
