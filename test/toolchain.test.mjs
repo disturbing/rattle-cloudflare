@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { executable, native, wasmCrates } from '../bin/toolchain.mjs';
+import { executable, hostSystem, native, wasmCrates } from '../bin/toolchain.mjs';
 
 test('native and incremental builds use prebuilt Wasm interfaces or ordered source crates', (t) => {
   const home = mkdtempSync(join(tmpdir(), 'rattle toolchain '));
@@ -27,4 +27,14 @@ test('native and incremental builds use prebuilt Wasm interfaces or ordered sour
   } else if (process.platform !== 'win32') {
     assert.equal(executable(home), join(home, 'bin/rattle'));
   }
+});
+
+test('Mac compiler selection follows the hardware even with translated Node', () => {
+  const intel = (key) => key === 'hw.optional.avx2_0';
+  const apple = (key) => key === 'hw.optional.arm64';
+  assert.equal(hostSystem('darwin', 'x64', '24.0.0', intel), 'x86_64-macos');
+  assert.equal(hostSystem('darwin', 'x64', '25.0.0', apple), 'arm64-macos');
+  assert.equal(hostSystem('darwin', 'arm64', '25.0.0', apple), 'arm64-macos');
+  assert.equal(hostSystem('darwin', 'x64', '23.6.0', intel), undefined);
+  assert.equal(hostSystem('darwin', 'x64', '25.0.0', () => false), undefined);
 });

@@ -67,13 +67,12 @@ toolchain. Include JSON, primes, startup time and compressed module size.
 - [x] Prove the [handler's response status](examples/rules/src/handler.rt) is 200 or 404 and reject a planted 500.
 
 ## G-006: Build natively on Windows and Intel Macs
-- status: open
+- status: done
 - group: Developer tools
-- stage: later
 - scope: bin, toolchain.json, .github/workflows
 
 - [x] Build all seven examples with the verified [Windows x64 toolchain](toolchain.json) in CI.
-- [ ] Verify a native Intel Mac archive and run the examples without Docker.
+- [x] Verify the [Intel Mac archive](CONTRIBUTING.md#intel-mac-compiler) and run the examples without Docker in [CI](.github/workflows/test.yml).
 
 ## G-007: Expand streaming and event handling
 - status: done
