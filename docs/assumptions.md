@@ -70,28 +70,49 @@ Samples are unsigned and apply only to the cases exercised.
 ## Maintainers only — hosted refreshes
 
 The [Hosted observations workflow](../.github/workflows/observations.yml)
-runs only from `main` in the upstream repository. It accepts manual dispatches.
-For automatic refreshes, set the repository variable
-`CLOUDFLARE_OBSERVATIONS=enabled`. The weekly planning step reads the previous
-report. With unchanged inputs, it runs Cloudflare when eight days or less remain
-on a 30-day lifetime, normally once every four weeks. Missing or changed
-observations are due at the next weekly check. Dispatching manually forces a
-refresh. Passing, contradicted and unavailable results are published as a single
-`hosted.json` on the `cloudflare-observations` branch. A failing observation
-still fails the hosted job. No live job runs on a pull request.
+runs on a schedule from upstream `main`. Every Tuesday at 05:37 UTC it checks
+whether a refresh is due. With unchanged inputs, it runs Cloudflare when
+eight days or less remain on the 30-day lifetime, normally once every four
+weeks. Missing evidence is due at the next weekly check. A manual dispatch on
+`main` forces a refresh. The schedule is enabled in code. Disable the workflow
+in GitHub Actions to pause it.
 
-1. Create a [GitHub environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
-   named `cloudflare-observations`. Restrict deployments to `main`. Use a test
-   account and set `CLOUDFLARE_ACCOUNT_ID` as an environment variable or secret.
-2. Add a scoped [Cloudflare API token](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)
-   as the environment secret `CLOUDFLARE_API_TOKEN` with access to manage
-   Workers, Workflows and D1 in that account. For legacy
-   [Wrangler authentication](https://developers.cloudflare.com/workers/wrangler/system-environment-variables/),
-   the workflow accepts `CLOUDFLARE_API_KEY` as a secret with `CLOUDFLARE_EMAIL`.
-   Prefer the scoped token. Keep API keys out of plaintext Actions variables.
-3. Dispatch the workflow once on `main`. Check the report and cleanup logs.
-   Protect the evidence branch against untrusted writes. Enable scheduling
-   only when the team has approved the ongoing cost.
+1. Configure the [GitHub environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+   named `cloudflare-observations`. Allow deployments only from the branch
+   `main`. Set `CLOUDFLARE_ACCOUNT_ID` as an environment variable or secret.
+   A repository secret also works for the account ID.
+2. Put `CLOUDFLARE_API_TOKEN` in that environment's **secrets**. Remove any
+   repository-wide copies. Use a [scoped token](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)
+   with Workers Scripts Edit and D1 Edit in one dedicated test account.
+   Those permissions can affect other resources in the same account.
+3. Check the first report and cleanup logs. Protect the evidence branch
+   against untrusted writes. The hosted job reports failed observations
+   even when the consuming project treats missing hosted evidence as optional.
+
+### Reviewing changes that could access the token
+
+Pull request jobs use local bindings and public data. The hosted workflow
+accepts only schedules and manual dispatches on the upstream main branch.
+It copies a fixed set of files from Git into an isolated directory, checks
+their combined SHA-256 digest and installs locked dependencies with npm
+lifecycle scripts disabled. Only the live step receives the Cloudflare
+token. The Worker receives a separate temporary bearer secret. A fresh runner
+with Git write access validates the observation fields, generates fixed
+messages and publishes only `hosted.json` to the `cloudflare-observations`
+branch. It never receives the Cloudflare token or checks out project code.
+
+A change to the manifest, lockfile or observer code stops the hosted job
+before the credentialed step. Review the changes and update the digest in
+the isolation step only after verifying those inputs. The failing step
+shows the candidate digest. Changes to the two source anchors must also be
+reflected in the manifest when necessary.
+
+The workflow itself remains trusted. A malicious workflow merged into
+`main` could request the same environment. Review all workflow edits, including
+new files and triggers. [CODEOWNERS](../.github/CODEOWNERS) requests review.
+Enforcement requires a branch rule. Before granting other contributors write
+access, protect `main` and require trusted review of these paths. An environment
+reviewer can also gate each run if manual approval is acceptable.
 
 **Live runs consume quota.** The underlying `npm run observe:hosted` command
 requires explicit credentials. It skips interactive Wrangler login and leaves

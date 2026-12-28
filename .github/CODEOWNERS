@@ -1,0 +1,6 @@
+# Review every workflow that could request the Cloudflare environment.
+/.github/CODEOWNERS @disturbing
+/.github/workflows/ @disturbing
+/contracts/ @disturbing
+/assumptions.json @disturbing
+/package-lock.json @disturbing
