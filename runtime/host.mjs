@@ -925,6 +925,13 @@ const handlers = (module) => ({
     return respond(module, state);
   },
   // An error in one of these is thrown on, so that Cloudflare records it, and sends the messages again.
+  connect: async (socket, env, context) => {
+    const { localAddress, remoteAddress } = await socket.opened;
+    const state = { env, context };
+    const id = hold(state, { stream: socket.readable, reader: null, writer: socket.writable.getWriter() });
+    state.event = async () => ['connect', id, localAddress ?? '', remoteAddress ?? '', socket.protocol ?? 'tcp'];
+    await run(module, state);
+  },
   scheduled: ({ cron, scheduledTime }, env) =>
     run(module, { env, event: async () => ['scheduled', cron, String(scheduledTime)] }),
   queue: ({ queue, messages }, env) => run(module, {

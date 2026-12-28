@@ -29,7 +29,7 @@ pub use queues::{Batch, Message, Queue};
 pub use r2::{Object, R2, StreamedObject};
 pub use rpc::Arguments;
 pub use sockets::{Socket, SocketMessage, WebSocket};
-pub use streams::{Body, Stream, StreamedResponse, Tcp, fetch_streamed};
+pub use streams::{Body, Connection, Stream, StreamedResponse, Tcp, fetch_streamed};
 pub use workflows::{Retries, StepError, Steps, WorkflowEvent};
 
 /// Why the host refused a call, in its words.

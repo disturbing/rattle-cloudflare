@@ -88,7 +88,7 @@ Add a runnable example and a workerd test for each feature.
 - [x] [Streamed R2 downloads](docs/guide.md#stream-an-r2-download)
 - [x] [HTMLRewriter](docs/guide.md#rewrite-html-as-it-streams) for element removal and escaped text
 - [ ] Workflow rollbacks
-- [ ] `connect`
+- [x] [Inbound `connect`](docs/guide.md#accept-a-connection) through a TCP service binding
 - [ ] Streaming tail handlers
 
 ## G-008: Support richer RPC values

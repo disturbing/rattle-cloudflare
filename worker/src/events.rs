@@ -7,7 +7,7 @@ use crate::later;
 use crate::queues::{self, Batch};
 use crate::rpc::{self, Arguments, Method, ObjectMethod};
 use crate::sockets::{Handlers, Socket, SocketMessage};
-use crate::streams::{Body, Stream};
+use crate::streams::{Body, Connection, Stream, connection};
 use crate::workflows::{self, Steps, WorkflowEvent};
 use crate::{Email, Error, Request, Response, Scheduled, Source, incoming, push_headers, request, text, wire};
 
@@ -17,6 +17,7 @@ pub struct Worker {
     scheduled: Option<fn(Scheduled) -> Result<(), Error>>,
     queue: Option<fn(Batch) -> Result<(), Error>>,
     fetch_streamed: Option<fn(Request, Stream) -> Response>,
+    connect: Option<fn(Connection) -> Result<(), Error>>,
     email: Option<fn(Email) -> Result<(), Error>>,
     tail: Option<fn(Json) -> Result<(), Error>>,
     objects: Vec<Class>,
@@ -37,6 +38,7 @@ impl Worker {
             scheduled: None,
             queue: None,
             fetch_streamed: None,
+            connect: None,
             email: None,
             tail: None,
             objects: Vec::new(),
@@ -54,6 +56,12 @@ impl Worker {
     /// In place of `fetch`, for bodies that are too large to hold: the request's body is empty, and comes as a stream.
     pub fn fetch_streamed(mut self, handler: fn(Request, Stream) -> Response) -> Worker {
         self.fetch_streamed = Some(handler);
+        self
+    }
+
+    /// Serve a connection forwarded over a service binding or by Spectrum.
+    pub fn connect(mut self, handler: fn(Connection) -> Result<(), Error>) -> Worker {
+        self.connect = Some(handler);
         self
     }
 
@@ -160,6 +168,10 @@ impl Worker {
             ("object", _, _, _) => objects::run(&self.objects, &self.object_methods, event),
             ("rpc", _, _, _) => rpc::run(&self.methods, event),
             ("workflow", _, _, _) => workflows::run(&self.workflows, event),
+            ("connect", _, _, _) => match self.connect {
+                Some(handler) => handler(connection(event)),
+                None => Err(Error(String::from("this Worker has no connect handler"))),
+            },
             ("email", _, _, _) if self.email.is_some() => {
                 let handler = self.email.expect("there is a handler");
                 handler(incoming::email(event))

@@ -87,6 +87,24 @@ pub fn fetch_streamed(request: &Request) -> Result<StreamedResponse, Error> {
     Ok(StreamedResponse { status, headers: headers(reply), body })
 }
 
+/// An inbound connection from a service binding or Spectrum.
+pub struct Connection {
+    pub local_address: String,
+    pub remote_address: String,
+    pub protocol: String,
+    pub socket: Tcp,
+}
+
+pub(crate) fn connection(mut event: crate::Fields) -> Connection {
+    let stream = Stream::new(text(event.next()));
+    Connection {
+        local_address: text(event.next()),
+        remote_address: text(event.next()),
+        protocol: text(event.next()),
+        socket: Tcp { stream },
+    }
+}
+
 /// A TCP connection.
 pub struct Tcp {
     stream: Stream,

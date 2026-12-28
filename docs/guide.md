@@ -29,6 +29,7 @@ imitation of the service. **Untested** should work by its documentation, but nob
 | Vectorize, Images | `Binding` | live: upsert, query and get; size and format, and making one smaller |
 | Cache, rate limits, static assets | `Cache`, `RateLimit`, `Service` | workerd; cache and rate limits: live; assets: stand-in |
 | Workers for Platforms | `Dispatch` | stand-in |
+| Inbound TCP | [`Worker::connect`](#accept-a-connection) | workerd service binding |
 | TCP, WebSockets to and from other servers | `Tcp`, `WebSocket` | workerd, live |
 | Analytics Engine, version metadata | `Binding` | workerd |
 | Hyperdrive | `Tcp::hyperdrive`: a connection only, as there is no Postgres or MySQL client yet | untested |
@@ -101,6 +102,28 @@ Only enable this where bypassing the Worker is safe. Keep authentication and
 authorization routes closed. Cloudflare [cannot replay a consumed body](https://developers.cloudflare.com/workers/runtime-apis/context/#passthroughonexception).
 The helper returns an error if the body has already been consumed. Prefer
 bodyless requests and handle origin fetch failures explicitly.
+
+### Accept a connection
+
+Register `Worker::new().connect(echo).run()` to handle a socket forwarded by
+another Worker. The [platform example](../examples/platform/src/main.rs)
+echoes bytes until the peer closes.
+
+```rust
+fn echo(connection: Connection) -> Result<(), Error> {
+    while let Some(bytes) = connection.socket.read()? {
+        connection.socket.write(&bytes[..])?;
+    }
+    Ok(())
+}
+```
+
+Use `env.BACKEND.connect("echo:1234")` on the calling Worker's service binding.
+The [workerd test](../test/platform.test.mjs) runs both Workers and checks a
+binary round trip. The socket belongs to the event, so complete all writes
+before returning. The host also passes through `local_address`, `remote_address`
+and `protocol`. Public ingress needs [Spectrum](https://developers.cloudflare.com/workers/runtime-apis/handlers/connect/).
+The test covers TCP over a service binding only.
 
 ### Rewrite HTML as it streams
 
@@ -256,7 +279,7 @@ which paths get each one and what the client receives after the host runs.
   The proof checks source safety for every host reply. It leaves JSON conformance and service behavior to tests.
 - **Check event handlers** with `Worker::new().fetch(handle).queue(consume).run()`.
   The [proof model](../check/serve.rs) calls each of `fetch`, `fetch_streamed`, `scheduled`, `queue`,
-  `email` and `tail` separately with arbitrary event data. It shares the [input decoders](../worker/src/incoming.rs)
+  `email`, `connect` and `tail` separately with arbitrary event data. It shares the [input decoders](../worker/src/incoming.rs)
   with the real Worker. The model checks the handlers even if a later registration replaces one.
   Runtime dispatch, ordering and invoking deferred callbacks remain outside the proof.
   Durable Object, Workflow and RPC registrations are unsupported and fail the check.
