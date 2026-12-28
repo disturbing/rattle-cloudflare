@@ -73,3 +73,53 @@ test('refuses code where they would go unnoticed', (t) => {
   assert.equal(status, 1);
   assert.match(stderr, /indexes and overflow in deep\/more\.rt, other\.rt would go unchecked/);
 });
+
+test('pass_through_on_exception propagates only opted-in failures before a response', async (t) => {
+  const built = build(t, { 'main.rs': `use worker::{Request, Response, pass_through_on_exception, serve};
+fn main() { serve(handle); }
+fn handle(request: Request) -> Response {
+    if request.path() != "/closed" {
+        if let Err(error) = pass_through_on_exception() {
+            return Response::text(409, &error.0);
+        }
+        pass_through_on_exception().unwrap();
+    }
+    if request.path() == "/explicit" { return Response::text(503, "maintenance"); }
+    panic!("before answering");
+}
+` });
+  assert.equal(built.status, 0, built.stderr);
+  const worker = new Miniflare(convertV4MiniflareOptions({
+    modulesRoot: built.build,
+    modules: [
+      // Observe the real runtime opt-in and intercept rejections at the JS boundary. Local workerd has no origin.
+      { type: 'ESModule', path: `${built.build}probe.mjs`, contents: `
+        import app from './shim.mjs';
+        export default {
+          async fetch(request, env, ctx) {
+            let calls = 0;
+            const context = {
+              waitUntil: promise => ctx.waitUntil(promise),
+              passThroughOnException() { calls++; ctx.passThroughOnException(); },
+            };
+            try {
+              const reply = await app.fetch(request, env, context);
+              return Response.json([calls, reply.status, await reply.text()]);
+            } catch (error) {
+              return Response.json([calls, 'thrown', error.message]);
+            }
+          },
+        };` },
+      { type: 'ESModule', path: `${built.build}shim.mjs` },
+      { type: 'ESModule', path: `${built.build}host.mjs` },
+      { type: 'CompiledWasm', path: `${built.build}app.wasm` },
+    ],
+    compatibilityDate: '2026-12-17',
+  }));
+  t.after(() => worker.dispose());
+  const ask = async (path, init) => (await worker.dispatchFetch('https://worker.test' + path, init)).json();
+  assert.deepEqual(await ask('/open'), [1, 'thrown', 'the program panicked']);
+  assert.deepEqual(await ask('/closed'), [0, 500, 'Internal Server Error']);
+  assert.deepEqual(await ask('/explicit'), [1, 503, 'maintenance']);
+  assert.deepEqual(await ask('/open', { method: 'POST', body: 'consumed' }), [0, 409, 'the request body was already consumed']);
+});

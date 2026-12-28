@@ -85,7 +85,7 @@ toolchain. Include JSON, primes, startup time and compressed module size.
 
 Add a runnable example and a workerd test for each feature.
 
-- [ ] `passThroughOnException`
+- [x] [`passThroughOnException`](docs/guide.md#origin-fallback) with opt-in and error propagation tested in workerd
 - [x] [Streamed R2 downloads](docs/guide.md#stream-an-r2-download)
 - [ ] HTMLRewriter
 - [ ] Workflow rollbacks

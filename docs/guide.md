@@ -9,6 +9,7 @@ imitation of the service. **Untested** should work by its documentation, but nob
 
 | Events | How | Tested |
 |---|---|---|
+| Origin fallback | [`pass_through_on_exception`](#origin-fallback) | workerd (opt-in and thrown error) |
 | Requests, whole or streamed | `.fetch`, `.fetch_streamed` | workerd, live |
 | Incoming Cloudflare metadata and manual redirects | `request_cf`, `fetch_manual` | workerd |
 | Cron, queues, email, tail | `.scheduled`, `.queue`, `.email`, `.tail` | workerd; cron and queues: live |
@@ -86,6 +87,19 @@ fn main() {
 
 There are also `.workflow("Order", order)`, `.email(receive)`, `.tail(watch)`, `.websocket(..)` for a Durable Object, and
 `.fetch_streamed(handle)`, which gives a request's body in parts.
+
+### Origin fallback
+
+A Worker in front of a public origin can call `worker::pass_through_on_exception()?`
+before answering. See [`GET /public`](../examples/platform/src/main.rs). A normal
+response, including an explicit 5xx, still reaches the client. If the Worker fails
+before answering, the host rethrows the error so Cloudflare can try the origin.
+Without opt-in the host returns its usual 500.
+
+Only enable this where bypassing the Worker is safe. Keep authentication and
+authorization routes closed. Cloudflare [cannot replay a consumed body](https://developers.cloudflare.com/workers/runtime-apis/context/#passthroughonexception).
+The helper returns an error if the body has already been consumed. Prefer
+bodyless requests and handle origin fetch failures explicitly.
 
 ### Stream an R2 download
 
