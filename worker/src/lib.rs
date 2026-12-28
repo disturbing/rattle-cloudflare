@@ -30,7 +30,7 @@ pub use r2::{Object, R2, StreamedObject};
 pub use rpc::Arguments;
 pub use sockets::{Socket, SocketMessage, WebSocket};
 pub use streams::{Body, Connection, Stream, StreamedResponse, Tcp, fetch_streamed};
-pub use workflows::{Retries, StepError, Steps, WorkflowEvent};
+pub use workflows::{Retries, Rollback, StepError, Steps, WorkflowEvent};
 
 /// Why the host refused a call, in its words.
 #[derive(Debug)]
@@ -188,6 +188,24 @@ fn keys(reply: Option<Vec<Vec<u8>>>) -> Result<Keys, Error> {
         keys.push(text(Some(key)));
     }
     Ok(Keys { keys, cursor })
+}
+
+/// Run a JavaScript module with a Worker Loader. The child gets only the
+/// request you pass. It has no parent bindings and no outbound network.
+pub struct WorkerLoader {
+    binding: String,
+}
+
+impl WorkerLoader {
+    pub fn new(binding: &str) -> WorkerLoader {
+        WorkerLoader { binding: String::from(binding) }
+    }
+
+    pub fn fetch(&self, date: &str, source: &str, request: &Request) -> Result<Response, Error> {
+        let mut fields = vec![self.binding.as_bytes(), date.as_bytes(), source.as_bytes()];
+        push_request(&mut fields, request);
+        response(wire::call(58, &fields[..])?)
+    }
 }
 
 /// Another Worker, by the name of its service binding.

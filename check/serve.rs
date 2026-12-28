@@ -61,6 +61,10 @@ impl Worker {
         self
     }
 
+    pub fn tail_stream<H: Fn(Json) -> Result<(), Error>>(self, handler: H) -> Worker {
+        self.tail(handler)
+    }
+
     pub fn tail<H: Fn(Json) -> Result<(), Error>>(self, handler: H) -> Worker {
         if let Ok(events) = Json::parse(&text(fields().next())) {
             let _ = handler(events);

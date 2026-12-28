@@ -19,6 +19,7 @@ pub struct Worker {
     fetch_streamed: Option<fn(Request, Stream) -> Response>,
     connect: Option<fn(Connection) -> Result<(), Error>>,
     email: Option<fn(Email) -> Result<(), Error>>,
+    tail_stream: Option<fn(Json) -> Result<(), Error>>,
     tail: Option<fn(Json) -> Result<(), Error>>,
     objects: Vec<Class>,
     workflows: Vec<workflows::Class>,
@@ -40,6 +41,7 @@ impl Worker {
             fetch_streamed: None,
             connect: None,
             email: None,
+            tail_stream: None,
             tail: None,
             objects: Vec::new(),
             workflows: Vec::new(),
@@ -70,6 +72,12 @@ impl Worker {
         self
     }
 
+    /// Receives the onset and each subsequent trace event separately.
+    pub fn tail_stream(mut self, handler: fn(Json) -> Result<(), Error>) -> Worker {
+        self.tail_stream = Some(handler);
+        self
+    }
+
     /// Takes the trace events of the Workers that this one is a Tail Worker of.
     pub fn tail(mut self, handler: fn(Json) -> Result<(), Error>) -> Worker {
         self.tail = Some(handler);
@@ -78,7 +86,18 @@ impl Worker {
 
     /// A Workflow. What the handler gives is the instance's output. Name its class to the build too, with `--workflow`.
     pub fn workflow(mut self, class: &str, handler: fn(&Steps, WorkflowEvent) -> Result<Json, Error>) -> Worker {
-        self.workflows.push(workflows::Class { name: String::from(class), handler });
+        self.workflows.push(workflows::Class { name: String::from(class), handler, rollback: None });
+        self
+    }
+
+    /// The rollback handler is called separately for each opted-in step.
+    pub fn workflow_with_rollback(
+        mut self,
+        class: &str,
+        handler: fn(&Steps, WorkflowEvent) -> Result<Json, Error>,
+        rollback: fn(workflows::Rollback) -> Result<(), Error>,
+    ) -> Worker {
+        self.workflows.push(workflows::Class { name: String::from(class), handler, rollback: Some(rollback) });
         self
     }
 
@@ -123,7 +142,13 @@ impl Worker {
     /// A method that Workers with a service binding to this one can call. The entrypoint is `default`, or the name that their
     /// binding has as its `entrypoint`. Name it to the build too, with `--entrypoint`. An error reaches the caller as its message.
     pub fn method(mut self, entrypoint: &str, name: &str, handler: fn(Arguments) -> Result<Answer, Error>) -> Worker {
-        self.methods.push(Method { class: String::from(entrypoint), name: String::from(name), handler });
+        self.methods.push(Method { class: String::from(entrypoint), name: String::from(name), handler, references: false });
+        self
+    }
+
+    /// Accept top-level RPC references for forwarding with Answer::Reference.
+    pub fn method_with_references(mut self, entrypoint: &str, name: &str, handler: fn(Arguments) -> Result<Answer, Error>) -> Worker {
+        self.methods.push(Method { class: String::from(entrypoint), name: String::from(name), handler, references: true });
         self
     }
 
@@ -167,6 +192,7 @@ impl Worker {
             ("queue", _, _, Some(handler)) => handler(queues::batch(event)),
             ("object", _, _, _) => objects::run(&self.objects, &self.object_methods, event),
             ("rpc", _, _, _) => rpc::run(&self.methods, event),
+            ("rollback", _, _, _) => workflows::rollback(&self.workflows, event),
             ("workflow", _, _, _) => workflows::run(&self.workflows, event),
             ("connect", _, _, _) => match self.connect {
                 Some(handler) => handler(connection(event)),
@@ -176,6 +202,10 @@ impl Worker {
                 let handler = self.email.expect("there is a handler");
                 handler(incoming::email(event))
             }
+            ("tailStream", _, _, _) => match self.tail_stream {
+                Some(handler) => handler(Json::parse(&text(event.next()))?),
+                None => Err(Error(String::from("this Worker has no streaming tail handler"))),
+            },
             ("tail", _, _, _) if self.tail.is_some() => match Json::parse(&text(event.next())) {
                 Ok(events) => (self.tail.expect("there is a handler"))(events),
                 Err(error) => Err(error),

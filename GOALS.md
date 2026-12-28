@@ -77,9 +77,8 @@ toolchain. Include JSON, primes, startup time and compressed module size.
 - [ ] Verify a native Intel Mac archive and run the examples without Docker.
 
 ## G-007: Expand streaming and event handling
-- status: open
+- status: done
 - group: Worker APIs
-- stage: later
 - scope: worker/src, runtime, examples, test
 
 Add a runnable example and a workerd test for each feature.
@@ -87,19 +86,18 @@ Add a runnable example and a workerd test for each feature.
 - [x] [`passThroughOnException`](docs/guide.md#origin-fallback) with opt-in and error propagation tested in workerd
 - [x] [Streamed R2 downloads](docs/guide.md#stream-an-r2-download)
 - [x] [HTMLRewriter](docs/guide.md#rewrite-html-as-it-streams) for element removal and escaped text
-- [ ] Workflow rollbacks
+- [x] [Workflow rollbacks](docs/guide.md#roll-back-a-workflow-step)
 - [x] [Inbound `connect`](docs/guide.md#accept-a-connection) through a TCP service binding
-- [ ] Streaming tail handlers
+- [x] [Streaming tail handlers](docs/guide.md#receive-streaming-traces)
 
 ## G-008: Support richer RPC values
-- status: open
+- status: done
 - group: Worker APIs
-- stage: later
 - scope: worker/src, runtime, examples/rpc, test
 
 - [x] Round-trip [nested bytes](docs/guide.md#bytes-inside-rpc-results) from JavaScript through a Rattle method and back.
 - [x] Preserve nested bytes when Rattle calls a binding with [`send_with_bytes()`](docs/guide.md#bytes-inside-rpc-results).
-- [ ] Round-trip functions and `RpcTarget` objects.
+- [x] Round-trip [functions and `RpcTarget` objects](docs/guide.md#forward-a-callback-or-an-rpc-target) as top-level arguments.
 
 ## G-009: Integrate more compute and database services
 - status: open
@@ -107,7 +105,10 @@ Add a runnable example and a workerd test for each feature.
 - stage: later
 - scope: worker/src, examples/platform, docs/guide.md
 
-Cover Worker Loaders, Containers and a Postgres or MySQL client for Hyperdrive.
+- [x] [Worker Loaders](docs/guide.md#load-a-child-worker) with an isolated module and binary response
+- [ ] Containers
+- [ ] A Postgres or MySQL client for Hyperdrive
+
 Threads and raw system sockets remain outside the Workers runtime.
 
 ## G-010: Build Workers with Rattle’s WebAssembly backend

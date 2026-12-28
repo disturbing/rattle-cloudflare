@@ -2,12 +2,19 @@
 //! events, and other bindings by the names of their methods.
 
 use worker::{
-    Ai, Answer, Binding, Body, Cache, Connection, Dispatch, Email, Error, Headers, Json, Kv, RateLimit, Request, Response, Retries, Service,
-    SocketMessage, StepError, Steps, Stream, Tcp, WebSocket, Worker, WorkflowEvent, Workflows, fetch_streamed,
+    Ai, Answer, Binding, Body, Cache, Connection, Dispatch, Email, Error, Headers, Json, Kv, RateLimit, Request, Response, Retries, Rollback, Service,
+    SocketMessage, StepError, Steps, Stream, Tcp, WebSocket, Worker, WorkerLoader, WorkflowEvent, Workflows, fetch_streamed,
 };
 
 fn main() {
-    Worker::new().fetch_streamed(handle).connect(echo).email(receive).tail(watch).workflow("Order", order).run();
+    Worker::new()
+        .fetch_streamed(handle)
+        .connect(echo)
+        .email(receive)
+        .tail(watch)
+        .tail_stream(trace)
+        .workflow_with_rollback("Order", order, release)
+        .run();
 }
 
 // Echo binary data to the forwarding Worker, preserving each chunk.
@@ -111,6 +118,17 @@ fn route(request: Request, body: Stream) -> Result<Response, Error> {
             let point = Json::object(vec![("blobs", Json::List(vec![Json::text("a")])), ("doubles", Json::List(vec![Json::int(1)]))]);
             json(&Binding::new("POINTS").call("writeDataPoint", vec![point]).json()?)
         }
+        "/child" => {
+            let source = "export default { async fetch(request, env) {
+                return new Response(await request.arrayBuffer(), {
+                    status: 201, headers: { 'x-visibility': 'SEEN' in env ? 'inherited' : 'isolated' }
+                });
+            }};";
+            let mut child = Request::get("https://child.example/");
+            child.method = String::from("POST");
+            child.body = whole(body)?;
+            WorkerLoader::new("LOADER").fetch("2026-12-17", source, &child)?
+        }
         "/asset" => Service::new("ASSETS").fetch(&Request::get("https://assets.example/hello.txt"))?,
         "/dispatch" => Dispatch::new("TENANTS").fetch("one", &request)?,
         "/tcp" => {
@@ -186,6 +204,15 @@ fn orders(method: &str, id: &str, body: Stream) -> Result<Response, Error> {
     })
 }
 
+fn release(action: Rollback) -> Result<(), Error> {
+    if action.step == "hold" {
+        if let Some(receipt) = action.output {
+            Kv::new("SEEN").put(&format!("released:{}", action.id), receipt.as_bytes())?;
+        }
+    }
+    Ok(())
+}
+
 fn order(steps: &Steps, event: WorkflowEvent) -> Result<Json, Error> {
     let seen = Kv::new("SEEN");
     let tries = format!("tries:{}", event.id);
@@ -202,6 +229,7 @@ fn order(steps: &Steps, event: WorkflowEvent) -> Result<Json, Error> {
         }
         if before == 0 { Err(StepError::Retry(String::from("busy"))) } else { Ok(format!("reserved on try {}", before + 1)) }
     })?;
+    steps.run_with_rollback("hold", || Ok(format!("receipt:{}", event.id)))?;
     if event.parameters.get("refuse").is_some() {
         steps.run("refuse", || Err(StepError::Stop(String::from("refused"))))?;
     }
@@ -216,6 +244,18 @@ fn receive(email: Email) -> Result<(), Error> {
         return Ok(());
     }
     Kv::new("SEEN").put(&format!("email:{}", email.to), &email.raw[..])
+}
+
+fn trace(record: Json) -> Result<(), Error> {
+    let kind = record.get("event").and_then(|event| event.get("type")).and_then(|name| name.as_text());
+    if let Some(name) = kind {
+        if name == "onset" || name == "outcome" {
+            if let Some(id) = record.get("invocationId").and_then(|value| value.as_text()) {
+                Kv::new("SEEN").put(&format!("trace:{name}"), id.as_bytes())?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn watch(events: Json) -> Result<(), Error> {

@@ -51,6 +51,7 @@ before(async () => {
         { type: 'CompiledWasm', path: `${build}app.wasm` },
       ],
       compatibilityDate: '2026-12-17',
+      workerLoaders: { LOADER: {} },
       kvNamespaces: ['SEEN'],
       bindings: { VERSION: { id: 'v1' } },
       ratelimits: { LIMIT: { namespace_id: '1', simple: { limit: 2, period: 60 } } },
@@ -91,6 +92,9 @@ before(async () => {
           return new Response(result);
         }
       }`,
+    }, {
+      name: 'producer', modules: true, compatibilityDate: '2026-12-17', streamingTails: ['main'],
+      script: 'export default { fetch: () => new Response("produced") };',
     }, { name: 'stand-ins', modules: true, script: standIns, tails: ['main'], compatibilityDate: '2026-12-17' }],
   }));
   await worker.ready;
@@ -108,6 +112,14 @@ const say = async (path, options) => {
   return [reply.status, await reply.text()];
 };
 const post = (body) => ({ method: 'POST', body });
+
+test('loads a child Worker with no inherited KV binding', async () => {
+  const bytes = new Uint8Array([128, 1, 0, 255, 9]);
+  const reply = await ask('/child', post(bytes));
+  assert.equal(reply.status, 201);
+  assert.equal(reply.headers.get('x-visibility'), 'isolated');
+  assert.deepEqual(new Uint8Array(await reply.arrayBuffer()), bytes);
+});
 
 test('rewrites streamed HTML and escapes replacement text', async () => {
   const html = '<h1>Old <i>title</i></h1><section class="draft">hidden</section><p>café 🐍</p><h1>Again</h1>';
@@ -255,6 +267,14 @@ test('takes an email, and rejects one', async () => {
   assert.equal(await seen.get('email:eve@example.com'), null);
 });
 
+test('receives onset and outcome from a streaming tail producer', async () => {
+  const producer = await worker.getWorker('producer');
+  assert.equal(await (await producer.fetch('https://producer.test/')).text(), 'produced');
+  const onset = await eventually(() => seen.get('trace:onset'), (value) => value !== null);
+  assert.ok(onset.length > 0);
+  assert.equal(await eventually(() => seen.get('trace:outcome'), (value) => value !== null), onset);
+});
+
 test("takes another Worker's trace events", async () => {
   await say('/asset');
   assert.match(await eventually(() => seen.get('tail'), (script) => script !== null), /^"?\S+$/);
@@ -268,6 +288,14 @@ test('a Workflow retries a step, waits for an event, and gives its output', asyn
   assert.equal(status, 'complete');
   assert.deepEqual(output, { item: { sku: 'a' }, reserved: 'reserved on try 2', paid: { cents: 500 } });
   assert.equal(await seen.get('tries:one'), 'xx');
+});
+
+test('a Workflow compensates an earlier step after downstream failure', async () => {
+  assert.deepEqual(await say('/orders/cancelled', post('{"refuse":true}')), [201, 'cancelled']);
+  const receipt = await eventually(() => seen.get('released:cancelled'), (value) => value !== null);
+  assert.equal(receipt, 'receipt:cancelled');
+  const now = await eventually(() => statusOf('cancelled'), ({ status }) => status === 'errored');
+  assert.match(now.error.message, /NonRetryableError|refused/);
 });
 
 test('a Workflow fails at once when a step says to stop', async () => {

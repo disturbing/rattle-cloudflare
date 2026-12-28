@@ -155,10 +155,16 @@ const plain = (value, blobs) => JSON.stringify(value, (_key, inner) => {
 }) ?? 'null';
 
 // The arguments of a method that another Worker calls: as JSON with stand-ins, and then the bytes that they stand for.
-// What has no stand-in, such as a function, is an error, as it would be lost otherwise.
+// Top-level RPC stubs stay in this invocation. Only the host can turn an argument index back into a capability.
 function pack(state, values) {
   const blobs = [];
-  const json = JSON.stringify(values, function (key, inner) {
+  const data = values.map((value, index) => {
+    if (typeof value !== 'function' || typeof value.dup !== 'function') return value;
+    state.references ??= new Map();
+    state.references.set(index, value);
+    return { $rpc: index };
+  });
+  const json = JSON.stringify(data, function (key, inner) {
     const value = this[key];  // A date has already become a string in `inner`.
     if (value instanceof Date) return { $date: value.getTime() };
     if (value instanceof ArrayBuffer) return { $bytes: blobs.push(new Uint8Array(value)) - 1 };
@@ -172,7 +178,8 @@ function pack(state, values) {
     if (!isPlain || typeof value === 'function') throw new TypeError('a Rattle Worker takes only data, bytes and streams as arguments');
     return inner;
   });
-  return [json, ...blobs];
+  // An outer object identifies calls requiring explicit opt-in, independent of the caller's data.
+  return [state.references ? '{"references":' + json + '}' : json, ...blobs];
 }
 
 async function answer(state, value, keepBytes) {
@@ -204,14 +211,16 @@ const targets = {
 
 // A Workflow's step. The program does the work, so the step's callback waits until the program says how it went. The
 // engine may call it again, to retry, and may not call it at all, if it knows the result from before a restart.
-function beginStep(state, name, config) {
+function beginStep(state, name, config, compensate) {
   if (!state.step) throw new Error('only a Workflow has steps');
   if (state.doing) throw new Error('a step is already being done');
   const doing = state.doing = { news: [], wake: null, attempt: null };
   const tell = (news) => { doing.news.push(news); doing.wake?.(); };
-  state.step.do(name, config, (context) => new Promise((resolve, reject) => {
+  const work = (context) => new Promise((resolve, reject) => {
     tell({ resolve, reject, number: context?.attempt ?? 1 });
-  })).then((value) => tell({ value }), (error) => tell({ error }));
+  });
+  const options = compensate ? [{ rollback: (result) => state.rollback(name, result) }] : [];
+  state.step.do(name, config, work, ...options).then((value) => tell({ value }), (error) => tell({ error }));
   return nextOfStep(state);
 }
 
@@ -540,7 +549,7 @@ Object.assign(operations, {
     return [OK, []];
   },
   // Workflows: begin a step, say how its work went (with a third field, not to be retried), wait, and give the result.
-  43: async (state, [name, config]) => beginStep(state, text(name), JSON.parse(text(config))),
+  43: async (state, [name, config, mode]) => beginStep(state, text(name), JSON.parse(text(config)), text(mode) === 'rollback'),
   44: async (state, [how, value, last]) => {
     if (!state.doing?.attempt) throw new Error('no step is being done');
     const { resolve, reject } = state.doing.attempt;
@@ -570,6 +579,11 @@ Object.assign(operations, {
     if (text(kind) === 'json') state.output = JSON.parse(text(value));
     else if (text(kind) === 'json-bytes') state.output = reviveBytes(text(value), blobs);
     else if (text(kind) === 'bytes') state.output = value;
+    else if (text(kind) === 'reference') {
+      const ref = state.references?.get(Number(text(value)));
+      if (!ref) throw new TypeError('no RPC reference at this argument index');
+      state.output = ref.dup();
+    }
     else {
       const thing = held(state, value);
       if (thing.reader) throw new Error('a part of this stream was already read');
@@ -605,6 +619,15 @@ Object.assign(operations, {
   52: async (state, fields) => {
     const [url, init] = outgoing(fields);
     return received(state, await fetch(url, { ...init, redirect: 'manual' }));
+  },
+  // A single JS module with no inherited bindings or outbound access.
+  58: async (state, [name, date, source, ...fields]) => {
+    const loader = binding(state.env, text(name), 'load');
+    const child = loader.load({
+      compatibilityDate: text(date), mainModule: 'main.js',
+      modules: { 'main.js': text(source) }, globalOutbound: null,
+    });
+    return received(state, await child.getEntrypoint().fetch(...outgoing(fields)));
   },
   // Transfer ownership to the transformed stream. Only the final reader is cancelled on exit.
   57: async (state, [id, selector, action, value]) => {
@@ -946,6 +969,11 @@ const handlers = (module) => ({
     event: async () =>
       ['email', email.from, email.to, new Uint8Array(await new Response(email.raw).arrayBuffer()), ...flat(email.headers)],
   }),
+  tailStream: async (onset, env) => {
+    const accept = (event) => run(module, { env, event: async () => ['tailStream', plain(event)] });
+    await accept(onset);
+    return accept;
+  },
   tail: (events, env) => run(module, { env, event: async () => ['tail', plain(events)] }),
 });
 
@@ -956,6 +984,12 @@ export const createWorkflow = ({ WorkflowEntrypoint, NonRetryableError }, module
       env: this.env,
       step,
       NonRetryableError,
+      // A rollback can run after the original instance has returned to the pool.
+      rollback: (stepName, { output, error }) => run(module, {
+        env: this.env,
+        event: async () => ['rollback', name, instanceId, stepName, String(error?.message ?? error),
+          ...(output === undefined ? [] : [String(output)])],
+      }),
       event: async () => ['workflow', name, instanceId, String(timestamp.getTime()), plain(payload)],
     };
     await run(module, state);

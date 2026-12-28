@@ -14,6 +14,7 @@ fn main() {
         .method("default", "echo", echo)
         .method("default", "bundle", bundle)
         .method("default", "relay", relay)
+        .method_with_references("default", "forward", forward)
         .method("default", "shout", shout)
         .method("default", "same", same)
         .method("default", "report", report)
@@ -35,6 +36,10 @@ fn tick(event: Scheduled) -> Result<(), Error> {
 
 fn add(arguments: Arguments) -> Result<Answer, Error> {
     Ok(Answer::Json(Json::int(arguments.int(0)? + arguments.int(1)?)))
+}
+
+fn forward(_arguments: Arguments) -> Result<Answer, Error> {
+    Ok(Answer::Reference(0))
 }
 
 fn reverse(arguments: Arguments) -> Result<Answer, Error> {

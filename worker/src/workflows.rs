@@ -7,6 +7,15 @@ use crate::{Error, Fields, text, wire};
 pub(crate) struct Class {
     pub name: String,
     pub handler: fn(&Steps, WorkflowEvent) -> Result<Json, Error>,
+    pub rollback: Option<fn(Rollback) -> Result<(), Error>>,
+}
+
+/// A compensating action runs separately, after the original handler has returned.
+pub struct Rollback {
+    pub id: String,
+    pub step: String,
+    pub output: Option<String>,
+    pub error: String,
 }
 
 pub struct WorkflowEvent {
@@ -32,13 +41,14 @@ pub struct Retries {
 }
 
 pub struct Steps {
+    can_rollback: bool,
     class: String,
 }
 
 impl Steps {
     /// Does a step's work, with Cloudflare's usual retries. The result is kept, at most 1 MiB of it.
     pub fn run<F: Fn() -> Result<String, StepError>>(&self, name: &str, work: F) -> Result<String, Error> {
-        self.step(name, Json::Object(Vec::new()), work)
+        self.step(name, Json::Object(Vec::new()), false, work)
     }
 
     pub fn run_with<F: Fn() -> Result<String, StepError>>(&self, name: &str, retries: Retries, work: F) -> Result<String, Error> {
@@ -48,11 +58,20 @@ impl Steps {
             ("delay", Json::int(retries.delay_ms as i64)),
             ("backoff", Json::text(backoff)),
         ]);
-        self.step(name, Json::object(vec![("retries", retries)]), work)
+        self.step(name, Json::object(vec![("retries", retries)]), false, work)
     }
 
-    fn step<F: Fn() -> Result<String, StepError>>(&self, name: &str, config: Json, work: F) -> Result<String, Error> {
-        let mut reply = wire::call(43, &[name.as_bytes(), config.write().as_bytes()])?;
+    /// Register compensation for this step only. Use Worker::workflow_with_rollback.
+    pub fn run_with_rollback<F: Fn() -> Result<String, StepError>>(&self, name: &str, work: F) -> Result<String, Error> {
+        if !self.can_rollback {
+            return Err(Error(String::from("register a rollback handler for this Workflow")));
+        }
+        self.step(name, Json::Object(Vec::new()), true, work)
+    }
+
+    fn step<F: Fn() -> Result<String, StepError>>(&self, name: &str, config: Json, rollback: bool, work: F) -> Result<String, Error> {
+        let mode = if rollback { "rollback" } else { "" };
+        let mut reply = wire::call(43, &[name.as_bytes(), config.write().as_bytes(), mode.as_bytes()])?;
         loop {
             let mut fields = reply.unwrap_or(Vec::new()).into_iter();
             if text(fields.next()) == "done" {
@@ -97,10 +116,26 @@ pub(crate) fn run(classes: &Vec<Class>, mut event: Fields) -> Result<(), Error> 
     let parameters = Json::parse(&text(event.next()))?;
     for candidate in classes.iter() {
         if candidate.name == class {
-            let output = (candidate.handler)(&Steps { class }, WorkflowEvent { id, time, parameters })?;
+            let output = (candidate.handler)(&Steps { class, can_rollback: candidate.rollback.is_some() }, WorkflowEvent { id, time, parameters })?;
             wire::call(46, &[output.write().as_bytes()])?;
             return Ok(());
         }
     }
     Err(Error(format!("this Worker has no Workflow {class}")))
+}
+
+pub(crate) fn rollback(classes: &Vec<Class>, mut event: Fields) -> Result<(), Error> {
+    let class = text(event.next());
+    let id = text(event.next());
+    let step = text(event.next());
+    let error = text(event.next());
+    let output = event.next().map(|bytes| text(Some(bytes)));
+    for candidate in classes.iter() {
+        if candidate.name == class {
+            if let Some(handler) = candidate.rollback {
+                return handler(Rollback { id, step, output, error });
+            }
+        }
+    }
+    Err(Error(format!("no rollback handler for Workflow {class}")))
 }

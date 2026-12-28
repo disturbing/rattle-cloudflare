@@ -8,5 +8,6 @@
   "workflows": [{ "binding": "ORDERS", "name": "rattle-orders", "class_name": "Order" }],
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 2, "period": 60 } }],
   "analytics_engine_datasets": [{ "binding": "POINTS", "dataset": "rattle_points" }],
+  "worker_loaders": [{ "binding": "LOADER" }],
   "version_metadata": { "binding": "VERSION" }
 }

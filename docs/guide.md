@@ -12,8 +12,10 @@ imitation of the service. **Untested** should work by its documentation, but nob
 | Origin fallback | [`pass_through_on_exception`](#origin-fallback) | workerd (opt-in and thrown error) |
 | Requests, whole or streamed | `.fetch`, `.fetch_streamed` | workerd, live |
 | Incoming Cloudflare metadata and manual redirects | `request_cf`, `fetch_manual` | workerd |
+| Streaming tails | [`Worker::tail_stream`](#receive-streaming-traces) | workerd |
 | Cron, queues, email, tail | `.scheduled`, `.queue`, `.email`, `.tail` | workerd; cron and queues: live |
 | Durable Objects: requests, alarms, WebSockets | `.object`, `.websocket` | workerd, live |
+| Workflow rollbacks | [`Steps::run_with_rollback`](#roll-back-a-workflow-step) | workerd |
 | Workflows | `.workflow` | workerd, live |
 | Methods for other Workers (RPC) | `.method`, `.object_method` | workerd, live |
 | Work after the answer (`waitUntil`) | `wait_until`, `Response::then` | workerd, live |
@@ -28,6 +30,7 @@ imitation of the service. **Untested** should work by its documentation, but nob
 | Workers AI, AI Gateway | `Ai`: `run`, `run_streamed`, `gateway` | stand-in, live |
 | Vectorize, Images | `Binding` | live: upsert, query and get; size and format, and making one smaller |
 | Cache, rate limits, static assets | `Cache`, `RateLimit`, `Service` | workerd; cache and rate limits: live; assets: stand-in |
+| Worker Loaders | [`WorkerLoader::fetch`](#load-a-child-worker) | workerd |
 | Workers for Platforms | `Dispatch` | stand-in |
 | Inbound TCP | [`Worker::connect`](#accept-a-connection) | workerd service binding |
 | TCP, WebSockets to and from other servers | `Tcp`, `WebSocket` | workerd, live |
@@ -102,6 +105,51 @@ Only enable this where bypassing the Worker is safe. Keep authentication and
 authorization routes closed. Cloudflare [cannot replay a consumed body](https://developers.cloudflare.com/workers/runtime-apis/context/#passthroughonexception).
 The helper returns an error if the body has already been consumed. Prefer
 bodyless requests and handle origin fetch failures explicitly.
+
+### Load a child Worker
+
+Add `"worker_loaders": [{ "binding": "LOADER" }]` to Wrangler and pass
+a JavaScript module and a separate request to the [Dynamic Worker](https://developers.cloudflare.com/dynamic-workers/).
+
+```rust
+let source = "export default { fetch() { return new Response('ok'); } };";
+let child = Request::get("https://child.example/");
+WorkerLoader::new("LOADER").fetch("2026-12-17", source, &child)
+```
+
+The module receives no parent bindings and its global outbound access is
+disabled. Only pass the request fields it needs. The [platform example](../examples/platform/src/main.rs)
+uses fixed source and sends just the body to `/child`. Its workerd test checks
+the response bytes, status, headers and absence of the parent's KV binding.
+
+### Roll back a Workflow step
+
+Use `.workflow_with_rollback("Order", order, release)` to register the
+compensating handler and `steps.run_with_rollback("hold", work)` to opt in a
+specific step. Ordinary `run` and `run_with` steps stay unchanged.
+
+If a later step fails, [Cloudflare calls the rollback handler](https://developers.cloudflare.com/changelog/post/2026-06-16-rollback-options/)
+in a fresh Rattle invocation. Use `action.id`, `action.step`, `action.error`
+and the optional `action.output`. Keep compensation idempotent so retries
+can safely repeat it. Choose distinct step names and handle missing output.
+
+The [platform example](../examples/platform/src/main.rs) records the receipt
+of a released hold in KV. POST `{"refuse":true}` to `/orders/cancelled` to
+trigger the failure. The [test](../test/platform.test.mjs) checks the saved
+receipt and the original failure.
+
+### Receive streaming traces
+
+Use `.tail_stream(trace)` to receive one JSON record at a time. A producer
+sends an onset, subsequent events and an outcome, all sharing an
+`invocationId`. Each callback starts a fresh Rattle invocation. Use the ID
+to correlate records and avoid logging complete events that might include
+sensitive request data.
+
+The [platform test](../test/platform.test.mjs) sets `streamingTails: ['main']`
+on a second Worker in Miniflare and matches the onset and outcome IDs.
+The sample stores the most recent ID per event kind for demonstration.
+For batched traces, keep using `.tail(watch)`.
 
 ### Accept a connection
 
@@ -182,7 +230,27 @@ message. `arguments.props` is what the caller's binding was configured with, so 
 --entrypoint Admin --object Counter`. From Rattle, call a method with `Binding::new("MATHS").call("add", vec![..]).json()?`, or on an
 object with `DurableObjects::new("COUNTERS").call("name", "increment", vec![..]).json()?`. [`examples/rpc`](../examples/rpc/src/main.rs) has all of it.
 
-Functions and objects with methods of their own (`RpcTarget`) can't be passed either way.
+#### Forward a callback or an RPC target
+
+Register `.method_with_references("default", "forward", forward)` for a method
+that accepts top-level JavaScript functions and `RpcTarget` objects. Return
+`Ok(Answer::Reference(0))` to pass the first argument back. The host checks
+the actual argument slot and duplicates its RPC handle. A JSON object such
+as `{"$rpc":0}` cannot select a different slot or create a handle.
+
+```js
+const callback = await env.MATHS.forward(n => n * 3);
+try {
+  return await callback(7);
+} finally {
+  callback[Symbol.dispose]();
+}
+```
+
+The [caller owns the returned stub](https://developers.cloudflare.com/workers/runtime-apis/rpc/lifecycle/).
+Normal `.method()` registrations keep rejecting references. This API forwards
+an existing argument. It does not define new remote functions in Rattle or
+support references inside records or arrays.
 
 #### Bytes inside RPC results
 
@@ -279,7 +347,7 @@ which paths get each one and what the client receives after the host runs.
   The proof checks source safety for every host reply. It leaves JSON conformance and service behavior to tests.
 - **Check event handlers** with `Worker::new().fetch(handle).queue(consume).run()`.
   The [proof model](../check/serve.rs) calls each of `fetch`, `fetch_streamed`, `scheduled`, `queue`,
-  `email`, `connect` and `tail` separately with arbitrary event data. It shares the [input decoders](../worker/src/incoming.rs)
+  `email`, `connect`, `tail_stream` and `tail` separately with arbitrary event data. It shares the [input decoders](../worker/src/incoming.rs)
   with the real Worker. The model checks the handlers even if a later registration replaces one.
   Runtime dispatch, ordering and invoking deferred callbacks remain outside the proof.
   Durable Object, Workflow and RPC registrations are unsupported and fail the check.
