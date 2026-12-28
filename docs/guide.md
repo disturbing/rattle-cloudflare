@@ -482,7 +482,7 @@ object must remember across restarts goes in its storage. [`examples/events`](..
 This works on Macs with Apple silicon and on x86-64 Linux. Install the compiler with the recorded proofs of its library, about 3 GB on disk:
 
 ```sh
-curl -fsSL https://github.com/disturbing/rattle/releases/download/toolchain-22a629a34/install.sh | RATTLE_PROOFS=1 sh
+curl -fsSL https://github.com/disturbing/rattled/releases/download/toolchain-0f23e9cff/install.sh | RATTLE_PROOFS=1 sh
 npx rattle-cloudflare check src/main.rs
 ```
 
@@ -560,5 +560,5 @@ which paths get each one and what the client receives after the host runs.
 4. The program asks for its event, KV, `fetch` and the rest over descriptor 3, with ordinary `read` and `write` calls. A read suspends the
    program (JSPI) until the promise resolves, so Rattle code blocks and the isolate doesn't.
 
-`toolchain.json` pins one [release of `disturbing/rattle`](https://github.com/disturbing/rattle/releases/tag/toolchain-22a629a34) by the SHA-256 of its archives:
+`toolchain.json` pins one [release of `disturbing/rattled`](https://github.com/disturbing/rattled/releases/tag/toolchain-0f23e9cff) by the SHA-256 of its archives:
 the compiler, its WebAssembly backend and the library. Only `bin/compile.sh` knows how the compiler is called.
