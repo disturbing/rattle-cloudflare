@@ -1,6 +1,6 @@
 // Makes a project from the template, runs `rattle-cloudflare dev` on it as `npm run dev` does, and changes its code while that runs.
 import assert from 'node:assert/strict';
-import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { openSession } from '../bin/dev.mjs';
 import { native, toolchain } from '../bin/toolchain.mjs';
+import { runWithin, within } from './within.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 
@@ -31,7 +32,8 @@ test('a project from the template runs, and takes changes without a restart', as
   for (const [name, source] of [['example', example], ['first', readFileSync(join(project, 'src/main.rs'), 'utf8')]]) {
     mkdirSync(join(folder, name));
     writeFileSync(join(folder, name, 'main.rs'), source);
-    execFileSync(process.execPath, [join(repository, 'bin/rattle-cloudflare.mjs'), 'build', join(folder, name, 'main.rs'), '--out', join(folder, name, 'build')], { stdio: 'pipe' });
+    const built = runWithin(`the build of ${name}`, process.execPath, [join(repository, 'bin/rattle-cloudflare.mjs'), 'build', join(folder, name, 'main.rs'), '--out', join(folder, name, 'build')]);
+    assert.equal(built.status, 0, built.stderr);
   }
   copyFileSync(join(repository, 'test/live/main.rs'), join(project, 'src/main.rs'));
   const config = join(project, 'wrangler.jsonc');
@@ -64,7 +66,8 @@ test('a project from the template runs, and takes changes without a restart', as
     await ended;
   });
   const lines = [];
-  const url = await new Promise((resolve, reject) => {
+  const said = () => `\n${lines.join('\n')}`;
+  const url = await within(new Promise((resolve, reject) => {
     for (const stream of [server.stdout, server.stderr]) {
       createInterface({ input: stream }).on('line', (line) => {
         lines.push(line);
@@ -72,23 +75,24 @@ test('a project from the template runs, and takes changes without a restart', as
         if (ready) resolve(ready[1]);
       });
     }
-    ended.then(() => reject(new Error(`wrangler ended:\n${lines.join('\n')}`)));
-  });
+    ended.then(() => reject(new Error(`wrangler ended:${said()}`)));
+  }), 'wrangler to be ready', 180_000, said);
   // While it reloads, a request may be cut off.
-  const ask = async (path, body) => (await fetch(new URL(path, url), body && { method: 'POST', body, headers: { connection: 'close' } })).text();
+  const ask = (path, body, limit) => within(fetch(new URL(path, url), body && { method: 'POST', body, headers: { connection: 'close' } }).then((reply) => reply.text()),
+    `the answer to ${path}`, limit);
   const change = async (file, from, to, wanted) => {
-    const path = join(project, 'src', file), started = performance.now();
+    const path = join(project, 'src', file), started = performance.now(), end = started + 60_000;
     writeFileSync(path, readFileSync(path, 'utf8').replace(from, to));
-    let now;
-    while (performance.now() < started + 60_000) {
-      now = await ask('/').catch(() => '');
+    let now = '', cut = 'none';
+    while (performance.now() < end) {
+      now = await ask('/', undefined, end - performance.now()).catch(({ message }) => { cut = message; return ''; });
       if (now.includes(wanted)) {
         t.diagnostic(`${wanted}: live after ${((performance.now() - started) / 1000).toFixed(1)} s`);
         return now;
       }
       await new Promise((resolve) => { setImmediate(resolve); });
     }
-    throw new Error(`still ${now}\n${lines.join('\n')}`);
+    throw new Error(`waited 60 s for ${wanted} after a change in ${file}, and the last answer was ${JSON.stringify(now)} (last error: ${cut})${said()}`);
   };
   const kept = async () => assert.deepEqual([await ask('/get'), await ask('/room')], ['in KV', 'in the object']);
 
@@ -102,8 +106,8 @@ test('a project from the template runs, and takes changes without a restart', as
   // Code that doesn't compile: every answer has the compiler's message, and a deploy fails.
   assert.match(await change('main.rs', '"two"', 'three', "doesn't compile"), /nothing named `three` is in scope\n --> src\/main\.rs:\d+:\d+/);
   assert.match(await ask('/room'), /doesn't compile/);
-  const build = spawnSync(process.execPath, [join(repository, 'bin/rattle-cloudflare.mjs'), 'build', 'src/main.rs', '--out', join(folder, 'other')],
-    { cwd: project, encoding: 'utf8', env: { ...process.env, WRANGLER_COMMAND: 'deploy' } });
+  const build = runWithin('the build for a deploy', process.execPath, [join(repository, 'bin/rattle-cloudflare.mjs'), 'build', 'src/main.rs', '--out', join(folder, 'other')],
+    { cwd: project, env: { ...process.env, WRANGLER_COMMAND: 'deploy' } });
   assert.equal(build.status, 1);
   assert.match(build.stderr, /^error: nothing named `three` is in scope$/m);
 
@@ -124,9 +128,9 @@ test('a project from the template runs, and takes changes without a restart', as
   const cold = await openSession(own ? resolve(own) : await toolchain(), join(folder, 'cold-cache'));
   try {
     const out = join(folder, 'cold');
-    const { stderr } = await promisify(execFile)(process.execPath, [join(repository, 'bin/rattle-cloudflare.mjs'), 'build', '--object', 'Room', '--out', out], {
-      cwd: project, env: { ...process.env, WRANGLER_COMMAND: 'dev', RATTLE_CLOUDFLARE_SESSION: cold.address },
-    });
+    const { stderr } = await within(promisify(execFile)(process.execPath, [join(repository, 'bin/rattle-cloudflare.mjs'), 'build', '--object', 'Room', '--out', out], {
+      cwd: project, env: { ...process.env, WRANGLER_COMMAND: 'dev', RATTLE_CLOUDFLARE_SESSION: cold.address }, timeout: 200_000,
+    }), 'the build in a cold session', 180_000);
     assert.match(stderr, /compiled what changed/);
     assert.deepEqual(readFileSync(join(out, 'app.wasm')), readFileSync(join(project, 'build/app.wasm')));
   } finally {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { within } from './within.mjs';
 
 const build = fileURLToPath(new URL('../examples/chat/build/', import.meta.url));
 const gate = Promise.withResolvers(), logged = Promise.withResolvers();
@@ -41,8 +42,8 @@ async function enter(room, name) {
     else messages.push(data);
   });
   socket.accept();
-  const next = () => (messages.length > 0 ? Promise.resolve(messages.shift()) : new Promise((resolve) => { waiting.push(resolve); }));
-  return { socket, next, closed };
+  const next = () => within(messages.length > 0 ? messages.shift() : new Promise((resolve) => { waiting.push(resolve); }), `a message to ${name} in ${room}`);
+  return { socket, next, closed: () => within(closed, `the WebSocket of ${name} in ${room} to close`) };
 }
 
 test('everyone in a room gets what is said there, and no one else does', async () => {
@@ -63,7 +64,7 @@ test('everyone in a room gets what is said there, and no one else does', async (
 test('the Worker closes a WebSocket', async () => {
   const ada = await enter('closing', 'ada');
   ada.socket.send('/leave');
-  assert.deepEqual(await ada.closed, [3000, 'bye']);
+  assert.deepEqual(await ada.closed(), [3000, 'bye']);
 });
 
 test('the others are told when a client closes its own', async () => {
@@ -93,5 +94,5 @@ test('responds before the work that comes after', async () => {
   const reply = await worker.dispatchFetch('http://worker.test/later', { method: 'POST', body: 'note' });
   assert.deepEqual([reply.status, await reply.text()], [202, 'accepted']);
   gate.resolve();
-  assert.equal(await logged.promise, 'note');
+  assert.equal(await within(logged.promise, 'the work after the response'), 'note');
 });

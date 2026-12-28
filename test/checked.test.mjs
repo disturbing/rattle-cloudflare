@@ -1,12 +1,12 @@
 // A wrong index or an overflow has to end the request, and never go on in silence.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { runWithin } from './within.mjs';
 
 const tool = fileURLToPath(new URL('../bin/rattle-cloudflare.mjs', import.meta.url));
 
@@ -41,8 +41,8 @@ function build(t, files) {
     mkdirSync(dirname(join(folder, 'src', name)), { recursive: true });
     writeFileSync(join(folder, 'src', name), source);
   }
-  const ended = spawnSync(process.execPath, [tool, 'build', join(folder, 'src/main.rs'), '--out', join(folder, 'build')],
-    { encoding: 'utf8', env: { ...process.env, WRANGLER_COMMAND: '' } });
+  const ended = runWithin('the build', process.execPath, [tool, 'build', join(folder, 'src/main.rs'), '--out', join(folder, 'build')],
+    { env: { ...process.env, WRANGLER_COMMAND: '' } });
   return { build: join(folder, 'build/'), ...ended };
 }
 

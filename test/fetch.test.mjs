@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { within } from './within.mjs';
 
 const build = fileURLToPath(new URL('./build/fetch/', import.meta.url));
 
@@ -38,10 +39,10 @@ const timers = `
 async function start(t) {
   // Requests that the server holds, by their path, and who waits for each to arrive.
   const held = new Map(), waiting = new Map(), paths = [];
-  const arrived = (path) => new Promise((resolve) => {
+  const arrived = (path) => within(new Promise((resolve) => {
     if (held.has(path)) resolve(held.get(path));
     else waiting.set(path, resolve);
-  }).then((call) => { held.delete(path); return call; });
+  }), `a request to ${path}`).then((call) => { held.delete(path); return call; });
   const server = createServer((request, response) => {
     if (request.url !== '/timer') paths.push(request.url);
     const call = { response, closed: once(response, 'close') };
@@ -66,7 +67,7 @@ async function start(t) {
     cf: {},
   }));
   t.after(() => worker.dispose());
-  const ask = async (path, limit, target = base + '/target') => {
+  const answer = async (path, limit, target) => {
     const reply = await worker.dispatchFetch('https://worker.test' + path, {
       headers: { 'x-target': target, 'x-limit': String(limit), 'x-timer': base + '/timer' },
     });
@@ -75,6 +76,8 @@ async function start(t) {
       timers: reply.headers.get('x-timers'), pending: reply.headers.get('x-pending'),
     };
   };
+  // Longer than `arrived` waits, so that what comes first is what is reported.
+  const ask = (path, limit, target = base + '/target') => within(answer(path, limit, target), `the answer to ${path} with the limit ${limit}`, 90_000);
   return { ask, arrived, paths, base };
 }
 
@@ -93,7 +96,7 @@ test('a server that sends no head runs out of time, and sees the abort', async (
   const target = await arrived('/target');
   (await arrived('/timer')).response.end();
   assert.deepEqual(await reply, { status: 504, body: 'timed out', upstream: null, timers: '5000', pending: '0' });
-  await target.closed;
+  await within(target.closed, 'workerd to close the request to /target');
   assert.equal(target.response.writableFinished, false);
 });
 
@@ -105,7 +108,7 @@ test('a server that stalls in the body runs out of time, and sees the abort', as
   await new Promise((resolve) => target.response.write('a part', resolve));
   (await arrived('/timer')).response.end();
   assert.deepEqual(await reply, { status: 504, body: 'timed out', upstream: null, timers: '5000', pending: '0' });
-  await target.closed;
+  await within(target.closed, 'workerd to close the request to /target');
   assert.equal(target.response.writableFinished, false);
 });
 

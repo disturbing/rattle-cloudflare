@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
+import { within } from './within.mjs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const manifest = JSON.parse(read('../package.json'));
@@ -39,20 +40,20 @@ const config :Workerd.Config = (
   // Not SIGTERM: this release sometimes ignores it, with a Worker in plain JavaScript too. The server keeps nothing.
   t.after(async () => { if (server.exitCode === null && server.kill('SIGKILL')) await once(server, 'exit'); });
   // workerd says on descriptor 3 which port it was given, once it listens.
-  const port = await new Promise((resolve, reject) => {
+  const port = await within(new Promise((resolve, reject) => {
     server.once('error', reject);
     server.once('exit', (code) => reject(new Error(`workerd ended with ${code}`)));
     createInterface({ input: server.stdio[3] }).on('line', (line) => {
       const message = JSON.parse(line);
       if (message.event === 'listen') resolve(message.port);
     });
-  });
+  }), 'the minimum workerd to listen');
   return `http://127.0.0.1:${port}`;
 }
 
 test('the minimum workerd serves a request that suspends', async (t) => {
   const base = await minimumWorker(t, '../examples/kv-json/build/');
-  const reply = await fetch(base + '/nowhere');
+  const reply = await within(fetch(base + '/nowhere'), 'the answer to /nowhere');
   assert.deepEqual([reply.status, await reply.json()], [404, { error: 'no such page' }]);
 });
 
@@ -68,20 +69,20 @@ test('the minimum workerd aborts a request that runs out of time, before the hea
   t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
   const base = await minimumWorker(t, './build/fetch/');
   for (const path of ['/head', '/body']) {
-    const reply = await fetch(base + '/within', {
+    const reply = await within(fetch(base + '/within', {
       headers: { 'x-target': `http://127.0.0.1:${server.address().port}${path}`, 'x-limit': '500' },
-    });
-    assert.deepEqual([reply.status, await reply.text()], [504, 'timed out']);
+    }), `the limit of 500 ms to end the request to ${path}`);
+    assert.deepEqual([reply.status, await within(reply.text(), `the body of the answer about ${path}`)], [504, 'timed out']);
   }
   assert.equal(closed.length, 2);
-  await Promise.all(closed);
+  await within(Promise.all(closed), 'workerd to close both requests');
 });
 
 test('JWT encoding works across chunk boundaries on the minimum workerd', async t => {
   const base = await minimumWorker(t, './build/signing/');
   for (const length of [0, 1, 2, 3, 12289]) {
     const body = Buffer.alloc(length, 0xfb);
-    const reply = await fetch(base + '/encode', { method: 'POST', body });
+    const reply = await within(fetch(base + '/encode', { method: 'POST', body }), `the answer to /encode with ${length} bytes`);
     assert.equal(reply.status, 200);
     assert.equal(await reply.text(), body.toString('base64url'));
   }

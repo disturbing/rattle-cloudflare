@@ -1,12 +1,12 @@
 // `rattle-cloudflare dev` with stand-ins for the compiler and for Wrangler, so that it needs neither. test/template.test.mjs has the real ones.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { describe } from '../bin/dev.mjs';
+import { runWithin } from './within.mjs';
 
 const command = fileURLToPath(new URL('../bin/rattle-cloudflare.mjs', import.meta.url));
 
@@ -53,6 +53,9 @@ function run(t, body, { serves = true } = {}) {
     'app/node_modules/wrangler/bin/wrangler.js': `
 const { spawn } = require('node:child_process');
 const { mkdirSync, writeFileSync } = require('node:fs');
+// If the test gives up on dev, this doesn't stay behind.
+const parent = process.ppid;
+setInterval(() => { if (process.ppid !== parent) process.exit(1); }, 500).unref();
 const build = (source, out) => new Promise((done) => {
   mkdirSync(out + '/src', { recursive: true });
   writeFileSync(out + '/src/main.rs', source);
@@ -72,10 +75,10 @@ const build = (source, out) => new Promise((done) => {
   mkdirSync(join(folder, 't'));
   const log = join(folder, 'log');
   writeFileSync(log, '');
-  const ended = spawnSync(process.execPath, [command, 'dev', '--port', '0'], {
-    cwd: join(folder, 'app'), encoding: 'utf8',
+  const ended = runWithin('`dev` and its Wrangler', process.execPath, [command, 'dev', '--port', '0'], {
+    cwd: join(folder, 'app'),
     env: { ...process.env, LOG: log, TMPDIR: join(folder, 't'), RATTLE_CLOUDFLARE_COMPILER: join(folder, 'home'), RATTLE_CLOUDFLARE_CACHE: join(folder, 'cache') },
-  });
+  }, 60_000);
   const noted = readFileSync(log, 'utf8').split('\n').filter(Boolean);
   // Nothing is left of it, neither files nor the compiler.
   assert.deepEqual(readdirSync(join(folder, 't')), []);

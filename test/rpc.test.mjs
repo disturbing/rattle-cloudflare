@@ -1,6 +1,5 @@
 // Runs the RPC example in workerd, called by itself and by a Worker in JavaScript.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -9,6 +8,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { runWithin } from './within.mjs';
 
 const build = fileURLToPath(new URL('../examples/rpc/build/', import.meta.url));
 const fixture = fileURLToPath(new URL('./build/rpc/', import.meta.url));
@@ -314,8 +314,8 @@ test('in dev, callers of code that does not compile get the message', async (t) 
   writeFileSync(join(folder, 'main.rs'), 'fn main() { missing(); }\n');
   const names = ['--entrypoint', 'default', '--entrypoint', 'Admin', '--object', 'Counter'];
   const program = fileURLToPath(new URL('../bin/rattle-cloudflare.mjs', import.meta.url));
-  const built = spawnSync(process.execPath, [program, 'build', join(folder, 'main.rs'), '--out', join(folder, 'build'), ...names],
-    { encoding: 'utf8', env: { ...process.env, WRANGLER_COMMAND: 'dev' } });
+  const built = runWithin('the build', process.execPath, [program, 'build', join(folder, 'main.rs'), '--out', join(folder, 'build'), ...names],
+    { env: { ...process.env, WRANGLER_COMMAND: 'dev' } });
   assert.equal(built.status, 0, built.stderr);
   const refusing = await serve(join(folder, 'build'), [['ESModule', 'shim.mjs']]);
   t.after(() => refusing.dispose());
