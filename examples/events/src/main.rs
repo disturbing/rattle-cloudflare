@@ -62,6 +62,9 @@ fn counted(object: &ObjectContext, request: &Request) -> Result<String, Error> {
     };
     object.sql("CREATE TABLE IF NOT EXISTS log (count INTEGER, method TEXT)", &[])?;
     if request.method == "POST" {
+        if count >= i64::MAX as u64 {
+            return Err(Error(String::from("the counter has reached the SQL integer limit")));
+        }
         count += 1;
         object.put("count", count.to_string().as_bytes())?;
         object.sql("INSERT INTO log VALUES (?, ?)", &[Value::Integer(count as i64), Value::Text(request.method.clone())])?;

@@ -64,6 +64,7 @@ toolchain. Include JSON, primes, startup time and compressed module size.
 
 - [x] Prove [owned JSON construction and lookups](worker/src/json_value.rs) and reject an unchecked conversion.
 - [x] Check [fetch, streamed fetch, scheduled, queue, email and tail handlers](check/serve.rs) registered with `Worker::new()`.
+- [x] Check the Rattle entry points in [all nine examples](docs/guide.md#prove-it-optional), including RPC, WebSockets and Workflow rollbacks.
 - [x] Check [JSON parsing, writing and binding calls](docs/guide.md#prove-it-optional) and reject an unchecked host result.
 - [x] Prove the [handler's response status](examples/rules/src/handler.rt) is 200 or 404 and reject a planted 500.
 

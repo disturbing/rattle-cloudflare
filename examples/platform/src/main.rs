@@ -61,11 +61,11 @@ fn route(request: Request, body: Stream) -> Result<Response, Error> {
         }
         "/json" => json(&Json::parse(&whole_text(body)?)?),
         "/count" => {
-            let mut parts = 0;
-            let mut bytes = 0;
+            let mut parts = 0usize;
+            let mut bytes = 0usize;
             while let Some(part) = body.next()? {
-                parts += 1;
-                bytes += part.len();
+                parts = parts.saturating_add(1);
+                bytes = bytes.checked_add(part.len()).ok_or_else(|| Error(String::from("too many bytes")))?;
             }
             Response::text(200, &format!("{bytes} {}", parts > 1))
         }
@@ -168,8 +168,9 @@ fn answer(answer: Answer) -> Result<Json, Error> {
 }
 
 fn write_lines(body: &Body, argument: Vec<u8>) -> Result<(), Error> {
+    let prefix = String::from_utf8_lossy(&argument[..]).into_owned();
     for number in 0..3 {
-        body.write(format!("{} {number}\n", String::from_utf8_lossy(&argument[..])).as_bytes())?;
+        body.write(format!("{prefix} {number}\n").as_bytes())?;
     }
     Ok(())
 }
@@ -224,10 +225,11 @@ fn order(steps: &Steps, event: WorkflowEvent) -> Result<Json, Error> {
             Ok(None) => 0,
             Err(error) => return Err(StepError::Retry(error.0)),
         };
-        if let Err(error) = seen.put(&tries, &vec![b'x'; before + 1][..]) {
+        let attempt = before.checked_add(1).ok_or_else(|| StepError::Stop(String::from("too many attempts")))?;
+        if let Err(error) = seen.put(&tries, &vec![b'x'; attempt][..]) {
             return Err(StepError::Retry(error.0));
         }
-        if before == 0 { Err(StepError::Retry(String::from("busy"))) } else { Ok(format!("reserved on try {}", before + 1)) }
+        if before == 0 { Err(StepError::Retry(String::from("busy"))) } else { Ok(format!("reserved on try {attempt}")) }
     })?;
     steps.run_with_rollback("hold", || Ok(format!("receipt:{}", event.id)))?;
     if event.parameters.get("refuse").is_some() {

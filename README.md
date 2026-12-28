@@ -79,12 +79,13 @@ npx wrangler deploy
 | A JSON API | [KV reads and writes](examples/kv-json/src/users.rs) · [R2 and D1](examples/storage/src/main.rs) |
 | A background job | [Cron and queues](examples/events/src/main.rs) · [Workflows](examples/platform/src/main.rs) |
 | A chat room | [WebSockets and Durable Objects](examples/chat/src/main.rs) |
-| A service for other Workers | [RPC methods](examples/rpc/src/main.rs) |
+| A service for other Workers | [RPC methods](examples/rpc/src/handlers.rs) |
 | A parameterized Hyperdrive query | [PostgreSQL](examples/postgres) · Local database test with Docker |
 | An HTTP service in a Container | [Containers](examples/containers) · Local binary echo |
 | A function with a checked contract | [Rules](examples/rules/src/limits.rt) · [Proof guide](docs/guide.md#prove-it-optional) |
 
-**Early preview.** APIs may change. Source proofs cover a subset of handlers.
+**Early preview.** APIs may change. [Source checks](docs/guide.md#prove-it-optional)
+cover the Rattle handlers in all nine examples using a model of event delivery.
 The WebAssembly output and JavaScript host are unproved.
 See [binding coverage](docs/guide.md#what-is-covered) and [benchmarks](docs/performance.md).
 

@@ -3,6 +3,7 @@
 
 mod bindings;
 mod d1;
+mod dispatch;
 mod events;
 mod incoming;
 mod json;

@@ -2,7 +2,7 @@
 //! without doing its work again. So whatever isn't the same each time (the time, random numbers, a request) goes in a step.
 
 use crate::json::Json;
-use crate::{Error, Fields, text, wire};
+use crate::{Error, text, wire};
 
 pub(crate) struct Class {
     pub name: String,
@@ -41,8 +41,8 @@ pub struct Retries {
 }
 
 pub struct Steps {
-    can_rollback: bool,
-    class: String,
+    pub(crate) can_rollback: bool,
+    pub(crate) class: String,
 }
 
 impl Steps {
@@ -107,35 +107,4 @@ impl Steps {
     pub fn class(&self) -> &str {
         self.class.as_str()
     }
-}
-
-pub(crate) fn run(classes: &Vec<Class>, mut event: Fields) -> Result<(), Error> {
-    let class = text(event.next());
-    let id = text(event.next());
-    let time = text(event.next()).parse::<u64>().unwrap_or(0);
-    let parameters = Json::parse(&text(event.next()))?;
-    for candidate in classes.iter() {
-        if candidate.name == class {
-            let output = (candidate.handler)(&Steps { class, can_rollback: candidate.rollback.is_some() }, WorkflowEvent { id, time, parameters })?;
-            wire::call(46, &[output.write().as_bytes()])?;
-            return Ok(());
-        }
-    }
-    Err(Error(format!("this Worker has no Workflow {class}")))
-}
-
-pub(crate) fn rollback(classes: &Vec<Class>, mut event: Fields) -> Result<(), Error> {
-    let class = text(event.next());
-    let id = text(event.next());
-    let step = text(event.next());
-    let error = text(event.next());
-    let output = event.next().map(|bytes| text(Some(bytes)));
-    for candidate in classes.iter() {
-        if candidate.name == class {
-            if let Some(handler) = candidate.rollback {
-                return handler(Rollback { id, step, output, error });
-            }
-        }
-    }
-    Err(Error(format!("no rollback handler for Workflow {class}")))
 }

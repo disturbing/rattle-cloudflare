@@ -183,10 +183,18 @@ fn trace(_: Json) -> Result<(), Error> { Ok(()) }
   isRefused(check(made), 'this index can be out of bounds', 'input.messages[0]');
 });
 
-test('gives no verdict to a program that needs a part of `worker` with no proof', proves, (t) => {
+test('rejects the RPC test method that indexes a missing argument', proves, () => {
+  isRefused(check(repository, ['examples/rpc/src/main.rs']), 'this index can be out of bounds', 'arguments.values[9]');
+});
+
+test('checks deferred jobs and rejects a panic inside wait_until', proves, (t) => {
   const later = worker('1', 'fn job(_: Vec<u8>) -> Result<(), worker::Error> { Ok(()) }')
     .replace('serve(handle);', 'worker::wait_until(job, Vec::new()); serve(handle);');
-  isRefused(check(folder(t, { 'src/main.rs': later })), 'worker::later::wait_until');
+  const made = folder(t, { 'src/main.rs': later });
+  const { status, stderr } = check(made);
+  assert.equal(status, 0, stderr);
+  writeFileSync(join(made, 'src/main.rs'), later.replace('Ok(())', 'panic!("bad job")'));
+  isRefused(check(made), 'this panics', 'bad job');
 });
 
 test('proves the response status rule and refuses a planted 500', proves, (t) => {

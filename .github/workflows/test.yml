@@ -45,6 +45,7 @@ jobs:
       - run: npm ci
       - name: Build all seven examples with the Windows compiler
         run: npm run build:examples
+      - run: npm run build:fixtures
       - name: Exercise the runtime in local workerd
         run: node --test test/toolchain.test.mjs test/worker.test.mjs test/chat.test.mjs test/events.test.mjs test/storage.test.mjs test/platform.test.mjs test/rpc.test.mjs test/checked.test.mjs
       - run: npm run deploy:check

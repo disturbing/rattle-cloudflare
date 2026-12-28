@@ -49,7 +49,7 @@ fn enter(room: &ObjectContext, request: Request) -> Response {
         return Response::text(426, "this needs a WebSocket");
     }
     let name = match request.path().rfind('/') {
-        Some(at) => &request.path()[at + 1..],
+        Some(at) => request.path().get(at.saturating_add(1)..).unwrap_or(""),
         None => "",
     };
     match entered(room, name) {
