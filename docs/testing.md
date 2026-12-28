@@ -1,6 +1,6 @@
 # Prove behavior first
 
-Trust Cloudflare’s documented service behavior. Specify what our Rattle code must
+Name the Cloudflare behavior that a claim depends on. Specify what our Rattle code must
 do with the inputs and replies it receives. Keep a runtime test when a bug in **our
 code** could still pass those proofs. Check the [existing Node suites](../test)
 before adding a second way to exercise the same path.
@@ -33,6 +33,11 @@ the scheduler or the [packaged Wasm](verified-wasm.md). A service change alone
 cannot invalidate a proof about unchanged source and assumptions. If a binding
 contract changes, review the affected types, adapters and specifications. CI can
 detect a conflict once the changed contract is represented in its inputs.
+
+[External assumptions](assumptions.md) track two of these dependencies with
+expiring local and hosted observations. The observers call the bindings directly.
+The pool still exercises our own bridge, for example whether a Workflow replay
+repeats a Wasm callback or a KV side effect.
 
 The [Workers pool](https://developers.cloudflare.com/workers/testing/vitest-integration/)
 covers the following gaps. Remote bindings are disabled.

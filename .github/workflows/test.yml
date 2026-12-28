@@ -29,6 +29,13 @@ jobs:
         run: npm run build:pool && npm run test:pool
         env:
           WRANGLER_SEND_METRICS: "false"
+      - name: Observe D1 and Workflow assumptions locally
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '26'
+        run: |
+          python3 -I contracts/cloudflare/test_shared.py
+          npm run observe:local
+          npm run sync:hosted
+          npm run check:assumptions
       - run: npm run deploy:check
         env:
           WRANGLER_SEND_METRICS: "false"

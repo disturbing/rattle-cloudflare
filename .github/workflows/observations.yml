@@ -1,0 +1,160 @@
+name: Hosted observations
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 5 * * 2"
+permissions:
+  contents: read
+concurrency:
+  group: cloudflare-observations
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    if: >-
+      github.repository == 'disturbing/rattle-cloudflare' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    environment: cloudflare-observations
+    timeout-minutes: 20
+    outputs:
+      parent: ${{ steps.plan.outputs.parent }}
+      report: ${{ steps.report.outputs.data }}
+      status: ${{ steps.sample.outputs.status }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Isolate reviewed observer inputs
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/observer"
+          mkdir -m 700 "$dir"
+          # Read git objects as regular files. No project npm config, hooks or extra modules.
+          for path in assumptions.json package-lock.json contracts/rattle/check.py \
+            contracts/cloudflare/{shared.py,d1.mjs,workflow.mjs,worker.mjs,observe.mjs,hosted.mjs}; do
+            mkdir -p "$dir/$(dirname "$path")"
+            git show "HEAD:$path" > "$dir/$path"
+          done
+          cd "$dir"
+          digest=$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+          if [[ "$digest" != "51b0ce72e9ad400acdd90fa78983dd5d31abec913eb56801f6e3769a7e5d98c9" ]]; then
+            echo "::error::Hosted inputs changed. Review the diff before updating the pin to $digest."
+            exit 1
+          fi
+          # The source anchors are read as plain text. No example code runs in this job.
+          for path in examples/storage/src/reply.rt examples/platform/src/orders.rt; do
+            mkdir -p "$(dirname "$path")"
+            git -C "$GITHUB_WORKSPACE" show "HEAD:$path" > "$path"
+          done
+          python3 -I -c 'import json; print(json.dumps(json.load(open("package-lock.json"))["packages"][""]))' > package.json
+      - name: Decide whether a paid refresh is due
+        id: plan
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/observer"
+          ref=refs/heads/cloudflare-observations
+          tip=$(git ls-remote origin "$ref")
+          if [[ -n "$tip" ]]; then
+            git fetch --no-tags --depth=1 origin "$ref"
+            mkdir -p "$dir/.wrangler/observations"
+            git show FETCH_HEAD:hosted.json > "$dir/.wrangler/observations/hosted.json"
+            echo "parent=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+          cd "$dir"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "due=true" >> "$GITHUB_OUTPUT"
+          else
+            python3 -I contracts/cloudflare/shared.py due >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: steps.plan.outputs.due == 'true'
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - if: steps.plan.outputs.due == 'true'
+        working-directory: ${{ runner.temp }}/observer
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Observe on Cloudflare once and remove the temporary resources
+        if: steps.plan.outputs.due == 'true'
+        id: sample
+        working-directory: ${{ runner.temp }}/observer
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "::error::Configure the Cloudflare token and account ID in the cloudflare-observations environment."
+            exit 1
+          fi
+          status=0
+          python3 -I contracts/cloudflare/shared.py live || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - name: Forward evidence without logs or free-form text
+        if: steps.plan.outputs.due == 'true'
+        id: report
+        working-directory: ${{ runner.temp }}/observer
+        run: |
+          python3 -I - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          with open(".wrangler/observations/hosted.json") as f:
+              records = json.load(f)["records"]
+          fields = ["at", "ttl", "digest", "status"]
+          print("data=" + json.dumps({k: {field: v[field] for field in fields} for k,v in records.items()}))
+          PY
+
+  publish:
+    needs: observe
+    if: needs.observe.outputs.report != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Validate public fields on a separate runner without Cloudflare access
+        env:
+          REPORT: ${{ needs.observe.outputs.report }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os, re
+          records = json.loads(os.environ["REPORT"])
+          if set(records) != {"cloudflare.d1.atomic_batch", "cloudflare.workflows.step_replay"}:
+              raise SystemExit("Unexpected observations")
+          details = {"passed": "Hosted sample passed.", "unavailable": "Hosted sample unavailable.",
+                     "contradicted": "Hosted counterexample. Review the hosted run."}
+          for record in records.values():
+              if (set(record) != {"digest", "at", "ttl", "status"} or
+                  not re.fullmatch("[a-f0-9]{64}", record["digest"]) or
+                  type(record["at"]) is not int or not 0 < record["at"] < 10**10 or
+                  type(record["ttl"]) is not int or not 0 < record["ttl"] <= 2592000):
+                  raise SystemExit("Unexpected record")
+              record["detail"] = details[record["status"]]
+          with open("hosted.json", "w") as f:
+              json.dump(dict(version=1, environment="hosted", records=records), f, indent=2)
+          PY
+      - name: Publish only hosted.json, including counterexamples
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARENT: ${{ needs.observe.outputs.parent }}
+          STATUS: ${{ needs.observe.outputs.status }}
+        run: |
+          set -euo pipefail
+          [[ "$STATUS" =~ ^[012]$ ]]
+          git init -q
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          ref=refs/heads/cloudflare-observations
+          set --
+          if [[ -n "$PARENT" ]]; then
+            git fetch --no-tags --depth=1 origin "$ref"
+            [[ "$(git rev-parse FETCH_HEAD)" == "$PARENT" ]]
+            set -- -p "$PARENT"
+          fi
+          blob=$(git hash-object -w hosted.json)
+          if [[ -z "$PARENT" || "$blob" != "$(git rev-parse "$PARENT:hosted.json")" ]]; then
+            tree=$(printf '100644 blob %s\thosted.json\n' "$blob" | git mktree)
+            commit=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit-tree "$tree" "$@" -m "Hosted observations for $GITHUB_SHA")
+            git -c credential.helper='!gh auth git-credential' push origin "$commit:$ref"
+          fi
+          exit "$STATUS"

@@ -11,3 +11,5 @@ bench/python/python_modules/
 bench/python/.venv-workers/
 bench/.live.json
 bench/*/.live.jsonc
+
+__pycache__/
