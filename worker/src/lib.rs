@@ -232,6 +232,31 @@ pub fn fetch(request: &Request) -> Result<Response, Error> {
     fetch_with(5, request)
 }
 
+/// Why `fetch_within` gives no response.
+#[derive(Debug)]
+pub enum FetchError {
+    /// The time ran out, and the request was aborted.
+    TimedOut,
+    /// Anything else, such as a network error or a time limit out of range.
+    Failed(Error),
+}
+
+/// `fetch` within a time limit, from 1 to 2,147,483,647 milliseconds. It covers the response's head and its whole body.
+pub fn fetch_within(request: &Request, milliseconds: u32) -> Result<Response, FetchError> {
+    let limit = milliseconds.to_string();
+    let mut fields = vec![limit.as_bytes()];
+    push_request(&mut fields, request);
+    let reply = match wire::call(66, &fields[..]) {
+        Ok(Some(reply)) => response(Some(reply)),
+        Ok(None) => return Err(FetchError::TimedOut),
+        Err(error) => Err(error),
+    };
+    match reply {
+        Ok(response) => Ok(response),
+        Err(error) => Err(FetchError::Failed(error)),
+    }
+}
+
 /// Sends a request without following redirects. Inspect the returned status and Location header.
 pub fn fetch_manual(request: &Request) -> Result<Response, Error> {
     fetch_with(52, request)

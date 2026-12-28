@@ -25,6 +25,7 @@ imitation of the service. **Untested** should work by its documentation, but nob
 |---|---|---|
 | KV, R2, D1, queues, Durable Objects, service bindings, variables, secrets | `Kv`, `R2`, `D1`, `Queue`, `DurableObjects`, `Service`, `variable` | workerd, live |
 | [Web Crypto](#sign-and-verify-with-web-crypto) | SHA-256, HMAC-SHA-256 and RS256 via `worker::crypto` | workerd, GitHub API stand-in |
+| [Outgoing requests with a time limit](#give-an-outgoing-request-a-time-limit) | `fetch_within` | workerd |
 | Streaming HTMLRewriter | [`Stream::remove_html`, `Stream::replace_html_text`](#rewrite-html-as-it-streams) | workerd |
 | Streamed R2 downloads | [`R2::get_streamed`](#stream-an-r2-download) | workerd |
 | Workflows | `Workflows` starts and asks; `Steps` does steps, retries, sleeps, waits for events | workerd, live |
@@ -118,6 +119,28 @@ The [KV example](../examples/kv-json/src/users.rs) returns the visitor's
 country and city at `/location`, with JSON `null` for unavailable values.
 The [local tests](../test/request.test.mjs) provide an upstream redirect for
 `/redirect` and compare it with the same request through `/proxy`.
+
+### Give an outgoing request a time limit
+
+`fetch` has no time limit of its own, so a server that never answers holds the request. `fetch_within` takes
+one in milliseconds, from 1 to 2,147,483,647. It covers the response's head and its whole body, redirects included.
+When it runs out, the outgoing request is aborted and you get `FetchError::TimedOut`. A network error or a limit
+out of range gives `FetchError::Failed` with the host's message.
+
+```rust
+use worker::{FetchError, Request, Response, fetch_within};
+
+fn proxy(upstream: &Request) -> Response {
+    match fetch_within(upstream, 5000) {
+        Ok(response) => response,
+        Err(FetchError::TimedOut) => Response::text(504, "the upstream took too long"),
+        Err(FetchError::Failed(error)) => Response::text(502, &error.0),
+    }
+}
+```
+
+A timeout doesn't tell whether the server acted on the request. Repeat it only if doing it twice is harmless.
+The [workerd tests](../test/fetch.test.mjs) cover a server that sends no head and one that stalls in the body.
 
 ### Other events
 
