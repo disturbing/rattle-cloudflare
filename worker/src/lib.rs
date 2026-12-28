@@ -18,13 +18,13 @@ mod streams;
 mod wire;
 mod workflows;
 
-pub use bindings::{Ai, Answer, Binding, Cache, Call, Dispatch, RateLimit, Workflows};
+pub use bindings::{Ai, Answer, Binding, Cache, Call, Dispatch, DurableObjects, RateLimit, Workflows};
 pub use d1::{D1, Rows, Value};
 pub use events::{Worker, serve};
 pub use incoming::{Email, Scheduled};
 pub use json::{Json, JsonRef};
 pub use later::wait_until;
-pub use objects::{DurableObjects, ObjectContext};
+pub use objects::ObjectContext;
 pub use queues::{Batch, Message, Queue};
 pub use r2::{Object, R2, StreamedObject};
 pub use rpc::Arguments;

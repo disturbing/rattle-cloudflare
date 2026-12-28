@@ -119,6 +119,29 @@ impl Call {
     }
 }
 
+/// A namespace of Durable Objects, by the name of its binding.
+pub struct DurableObjects {
+    binding: String,
+}
+
+impl DurableObjects {
+    pub fn new(binding: &str) -> DurableObjects {
+        DurableObjects { binding: String::from(binding) }
+    }
+
+    /// Sends a request to the object of this name. It is made if there is none.
+    pub fn fetch(&self, name: &str, request: &Request) -> Result<Response, Error> {
+        let mut fields = vec![self.binding.as_bytes(), name.as_bytes()];
+        push_request(&mut fields, request);
+        response(wire::call(13, &fields[..])?)
+    }
+
+    /// Calls a method of the object of this name.
+    pub fn call(&self, name: &str, method: &str, arguments: Vec<Json>) -> Call {
+        Binding::object(&self.binding, name).call(method, arguments)
+    }
+}
+
 /// Workers AI, and models of other providers through AI Gateway.
 pub struct Ai {
     binding: Binding,

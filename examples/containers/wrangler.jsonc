@@ -1,0 +1,8 @@
+{
+  "name": "rattle-container",
+  "main": "index.mjs",
+  "compatibility_date": "2026-12-17",
+  "containers": [{ "class_name": "Echo", "image": "./image/Dockerfile", "max_instances": 1 }],
+  "durable_objects": { "bindings": [{ "name": "ECHO", "class_name": "Echo" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Echo"] }]
+}

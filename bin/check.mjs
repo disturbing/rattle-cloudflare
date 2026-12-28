@@ -17,7 +17,7 @@ const target = 'x86_64-linux';
 const library = ['core', 'os', 'access', 'global', 'alloc', 'heap', 'std'];
 // The modules of `worker` that have no proof. The verdict refuses a program that needs one of their functions.
 const unproved = {
-  events: 'runtime event dispatch', later: '`wait_until`', objects: 'Durable Objects', rpc: 'methods for other Workers',
+  events: 'runtime event dispatch', later: '`wait_until`', objects: 'Durable Object handlers and storage', rpc: 'methods for other Workers',
   sockets: 'WebSockets of Durable Objects', workflows: 'Workflows',
 };
 // Says for the whole crate that no function panics. It goes on the first line, so that the lines keep their numbers.

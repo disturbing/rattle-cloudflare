@@ -35,6 +35,7 @@ imitation of the service. **Untested** should work by its documentation, but nob
 | Inbound TCP | [`Worker::connect`](#accept-a-connection) | workerd service binding |
 | TCP, WebSockets to and from other servers | `Tcp`, `WebSocket` | workerd, live |
 | Analytics Engine, version metadata | `Binding` | workerd |
+| Containers | [Echo example](../examples/containers) via `DurableObjects::fetch` | local Wrangler with Docker |
 | Hyperdrive | [PostgreSQL example](../examples/postgres) via `pg` and `Binding` | workerd with local PostgreSQL 16 |
 | Raw Hyperdrive connection | `Tcp::hyperdrive` | untested |
 | mTLS certificates, VPC services | `Service`, as they have only `fetch` | untested |
@@ -351,7 +352,7 @@ which paths get each one and what the client receives after the host runs.
   `email`, `connect`, `tail_stream` and `tail` separately with arbitrary event data. It shares the [input decoders](../worker/src/incoming.rs)
   with the real Worker. The model checks the handlers even if a later registration replaces one.
   Runtime dispatch, ordering and invoking deferred callbacks remain outside the proof.
-  Durable Object, Workflow and RPC registrations are unsupported and fail the check.
+  Durable Object clients can be checked. Durable Object, Workflow and RPC handler registrations still fail the check.
 - **The first check takes about a minute,** and one after an edit 7 to 14 seconds.
 
 ## Good to know

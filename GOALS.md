@@ -100,13 +100,12 @@ Add a runnable example and a workerd test for each feature.
 - [x] Round-trip [functions and `RpcTarget` objects](docs/guide.md#forward-a-callback-or-an-rpc-target) as top-level arguments.
 
 ## G-009: Integrate more compute and database services
-- status: open
+- status: done
 - group: Worker APIs
-- stage: later
 - scope: worker/src, examples/platform, docs/guide.md
 
 - [x] [Worker Loaders](docs/guide.md#load-a-child-worker) with an isolated module and binary response
-- [ ] Containers
+- [x] [Containers](examples/containers) with a named Durable Object and binary echo
 - [x] [PostgreSQL through Hyperdrive](examples/postgres) with parameterized queries
 
 Threads and raw system sockets remain outside the Workers runtime.
