@@ -56,6 +56,11 @@ development loop. See the [build and proof limits](../CONTRIBUTING.md#try-a-smal
 | Standard | 715 µs | 4,203 µs | 40 ms | 107,939 B |
 | Compact | 483 µs | 4,574 µs | 30 ms | 95,711 B |
 
+These measurements are for [v0.22.0](https://github.com/disturbing/rattle-cloudflare/releases/tag/v0.22.0),
+before the benchmark added checked arithmetic. Current builds reject an order
+with out-of-range totals with HTTP 400 and sort the orders to group customers.
+Run the comparison again for current timings.
+
 The compact build used **33% less CPU** for the standard orders, winning
 all 19 comparisons. The sieve used **9% more CPU** in the compact build
 and lost all 19. Both builds gave the same answers on all five workloads.

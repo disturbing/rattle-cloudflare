@@ -36,6 +36,17 @@ async function exercise(compact) {
     }));
 
     const { primes, json } = workloads;
+    const big = '{"quantity":2,"cents":4611686018427387904}';
+    const max = '{"quantity":1,"cents":9223372036854775807}';
+    const one = '{"quantity":1,"cents":1}';
+    const order = (items) => `{"customer":"Ada","items":[${items}]}`;
+    for (const orders of [order(big), order([max, one].join(',')), [order(max), order(one)].join(',')]) {
+      const bad = await worker.dispatchFetch('http://worker.test/json', {
+        method: 'POST', body: `{"orders":[${orders}]}`,
+      });
+      assert.equal(bad.status, 400);
+      assert.equal(await bad.text(), 'invalid orders');
+    }
     for (const { path, body, answer } of [primes, json, primes, json]) {
       const reply = await worker.dispatchFetch(`http://worker.test${path}`, { method: body ? 'POST' : 'GET', body });
       assert.equal(reply.status, 200, path);

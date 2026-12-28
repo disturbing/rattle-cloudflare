@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use worker::{Error, Json, JsonRef, Kv, Request, Response, serve};
 
 fn main() {
@@ -15,7 +14,10 @@ fn handle(request: Request) -> Response {
 fn route(request: &Request) -> Result<Response, Error> {
     match request.path() {
         "/hello" => Ok(Response::text(200, "Hello, World!")),
-        "/json" => Ok(Response::json(200, &totals(&request.body)?)),
+        "/json" => match totals(&request.body) {
+            Ok(answer) => Ok(Response::json(200, &answer)),
+            Err(_) => Ok(Response::text(400, "invalid orders")),
+        },
         "/primes" => Ok(Response::text(200, &primes(1_000_000).to_string())),
         "/mandelbrot" => Ok(Response::text(200, &mandelbrot(200, 100).to_string())),
         "/kv" => match Kv::new("BENCH").get("value")? {
@@ -37,24 +39,35 @@ fn totals(body: &Vec<u8>) -> Result<String, Error> {
     let Some(JsonRef::List(orders)) = input.get("orders") else {
         return Err(wrong());
     };
-    let mut spent: HashMap<String, i64> = HashMap::new();
-    let mut total = 0;
+    let mut spent: Vec<(String, i64)> = Vec::new();
+    let mut total = 0i64;
     for order in orders.iter() {
         let customer = order.get("customer").and_then(|name| name.as_text()).ok_or_else(wrong)?;
         let Some(JsonRef::List(items)) = order.get("items") else {
             return Err(wrong());
         };
-        let mut cents = 0;
+        let mut cents = 0i64;
         for item in items.iter() {
             let quantity = item.get("quantity").and_then(|number| number.as_i64()).ok_or_else(wrong)?;
             let price = item.get("cents").and_then(|number| number.as_i64()).ok_or_else(wrong)?;
-            cents += quantity * price;
+            let subtotal = quantity.checked_mul(price).ok_or_else(wrong)?;
+            cents = cents.checked_add(subtotal).ok_or_else(wrong)?;
         }
-        total += cents;
-        *spent.entry(String::from(customer)).or_insert(0) += cents;
+        total = total.checked_add(cents).ok_or_else(wrong)?;
+        spent.push((String::from(customer), cents));
     }
-    let mut customers: Vec<(String, i64)> = spent.into_iter().collect();
-    customers.sort();
+    // Sorted orders put each customer's purchases together in response order.
+    spent.sort();
+    let mut customers: Vec<(String, i64)> = Vec::new();
+    for (name, cents) in spent.into_iter() {
+        if let Some((previous, balance)) = customers.last_mut() {
+            if *previous == name {
+                *balance = balance.checked_add(cents).ok_or_else(wrong)?;
+                continue;
+            }
+        }
+        customers.push((name, cents));
+    }
     let mut list = Vec::new();
     for (name, cents) in customers.iter() {
         list.push(Json::object(vec![("name", Json::text(name)), ("cents", Json::int(*cents))]));
@@ -69,13 +82,13 @@ fn totals(body: &Vec<u8>) -> Result<String, Error> {
 
 fn primes(limit: usize) -> u32 {
     let mut composite = vec![0u8; limit];
-    let mut count = 0;
-    let mut n = 2;
+    let mut count = 0u32;
+    let mut n = 2usize;
     while let Some(mark) = composite.get(n) {
         if *mark == 0 {
-            count += 1;
+            count = count.saturating_add(1);
             // Past the root there is nothing to cross out, and n * n might not fit in 32 bits.
-            let mut multiple = if n <= limit / n { n * n } else { limit };
+            let mut multiple = n.checked_mul(n).unwrap_or(limit);
             while let Some(slot) = composite.get_mut(multiple) {
                 *slot = 1;
                 multiple += n;
@@ -87,7 +100,7 @@ fn primes(limit: usize) -> u32 {
 }
 
 fn mandelbrot(size: u32, most: u32) -> u32 {
-    let mut inside = 0;
+    let mut inside = 0u32;
     for row in 0..size {
         for column in 0..size {
             let cx = 3.0 * (column as f64) / (size as f64) - 2.0;
@@ -102,7 +115,7 @@ fn mandelbrot(size: u32, most: u32) -> u32 {
                 step += 1;
             }
             if step == most {
-                inside += 1;
+                inside = inside.saturating_add(1);
             }
         }
     }
