@@ -1,8 +1,14 @@
 {
   "name": "rattle-cloudflare",
-  "version": "0.0.1",
-  "private": true,
+  "version": "0.27.0",
   "description": "Write Cloudflare Workers in Rattle. Unofficial.",
+  "keywords": ["cloudflare", "cloudflare-workers", "workers", "rattle", "wasm", "webassembly", "wrangler"],
+  "homepage": "https://github.com/disturbing/rattle-cloudflare#readme",
+  "bugs": "https://github.com/disturbing/rattle-cloudflare/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/disturbing/rattle-cloudflare.git"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -11,6 +17,19 @@
   "bin": {
     "rattle-cloudflare": "bin/rattle-cloudflare.mjs"
   },
+  "files": [
+    "bin",
+    "check",
+    "docs",
+    "examples/*/*.{json,jsonc,md,mjs}",
+    "!examples/*/package-lock.json",
+    "!examples/*/*.test.mjs",
+    "examples/*/{image,proofs,specs,src,version}/**",
+    "runtime",
+    "template",
+    "toolchain.json",
+    "worker/src"
+  ],
   "scripts": {
     "build:kv-json": "node bin/rattle-cloudflare.mjs build examples/kv-json/src/checked.rs --out examples/kv-json/build",
     "build:signing": "node bin/rattle-cloudflare.mjs build examples/signing/src/main.rs --out examples/signing/build",
@@ -38,5 +57,10 @@
   },
   "peerDependencies": {
     "workerd": ">=1.20250521.0"
+  },
+  "peerDependenciesMeta": {
+    "workerd": {
+      "optional": true
+    }
   }
 }

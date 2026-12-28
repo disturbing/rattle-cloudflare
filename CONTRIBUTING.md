@@ -80,6 +80,7 @@ bytes. It has no performance threshold.
 | JavaScript bindings and instance reuse | [runtime](runtime) and [the runtime guide](docs/guide.md#how-it-works) |
 | Compilation, scaffolding or checking | [bin](bin), [toolchain.json](toolchain.json) and [check](check) |
 | What new projects receive | [template](template) and [the init test](test/template.test.mjs) |
+| What the npm package contains | `files` in [package.json](package.json) and [the package test](test/package.test.mjs) |
 | Performance | [Benchmarks and methodology](bench/README.md) |
 
 ## Verify your change
@@ -151,3 +152,38 @@ Use the default heap for incremental development. A compact build bypasses the
 warm session and has a separate library cache. An older installation may need
 one more verified download for the sources. Compare both builds on your own
 inputs before deploying. See the [paired benchmark](bench/README.md#compact-heap).
+
+## Publish on npm
+
+The version in `package.json` is that of the next GitHub release. Before a release, raise it with
+`npm version 0.28.0 --no-git-tag-version` and commit that. Then make the release with the tag `v0.28.0`.
+[publish.yml](.github/workflows/publish.yml) tests the packed tarball and publishes it. It refuses a tag that isn't the version.
+To start it by hand, run `gh workflow run publish.yml --ref v0.28.0`.
+
+A project that `init` makes depends on the npm version if npm installed the package from the registry or a tarball, and on GitHub otherwise.
+
+### Set it up once
+
+npm takes the workflow's [OIDC identity](https://docs.npmjs.com/trusted-publishers) instead of a token. It can be told to
+trust the workflow only [once the package exists](https://docs.npmjs.com/cli/v11/commands/npm-trust), so its owner publishes the
+first version by hand, from the tag of its release. This needs an npm account with two-factor authentication.
+
+```sh
+git clone --depth 1 --branch v0.27.0 https://github.com/disturbing/rattle-cloudflare.git first-publish
+cd first-publish
+npm login
+npm publish
+```
+
+Do the rest on the day of the next release. npm [drops the trust](https://docs.npmjs.com/trusted-publishers)
+if the workflow doesn't publish within two days. Then run `npm trust` again. That command needs npm 11.15.0 or later.
+
+```sh
+npx npm@11.21.3 trust github rattle-cloudflare --file publish.yml --repo disturbing/rattle-cloudflare --allow-publish
+gh variable set NPM_PUBLISH --body true --repo disturbing/rattle-cloudflare
+```
+
+After the workflow has published once, choose **Require two-factor authentication and disallow tokens** under the package's
+publishing access on npmjs.com. Everyone who can push to this repository can publish through the workflow. For an approval of each
+version, trust it with `--allow-stage-publish` instead, and change the last step to
+[`npm stage publish`](https://docs.npmjs.com/staged-publishing).

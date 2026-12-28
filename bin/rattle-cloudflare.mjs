@@ -122,6 +122,17 @@ function compile(program, parameters, env = process.env) {
   process.stderr.write(stderr);
 }
 
+// What a new project depends on: this version on npm, if npm installed this from there or from a tarball. A copy from GitHub, a checkout,
+// or one that npm has no record of leaves the template's dependency, which is GitHub.
+function published() {
+  const { name, version } = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8'));
+  let from;
+  try {
+    from = JSON.parse(readFileSync(join(dirname(here), '.package-lock.json'), 'utf8')).packages[`node_modules/${name}`].resolved;
+  } catch { /* It isn't in a node_modules folder of npm. */ }
+  return from && !/^git|^https:\/\/([a-z]+\.)?github\.com\//.test(from) ? `^${version}` : undefined;
+}
+
 // Makes a project from the template, named after its folder.
 function init(folder) {
   const name = basename(folder);
@@ -142,6 +153,8 @@ function init(folder) {
     const path = join(folder, file);
     writeFileSync(path, readFileSync(path, 'utf8').replace('"name": "rattle-worker"', `"name": "${name}"`));
   }
+  const version = published(), manifest = join(folder, 'package.json');
+  if (version) writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('"github:disturbing/rattle-cloudflare"', `"${version}"`));
   console.error(`rattle-cloudflare: made ${folder}. Next, in that folder: npm install, and npm run dev`);
 }
 
