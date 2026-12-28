@@ -774,6 +774,26 @@ Object.assign(operations, {
   63: (_, [data]) => [OK, [base64url(data)]],
   64: waitForSignal,
   65: signalQueue,
+  // As 5, within a time limit that comes first. Absent means that the time ran out.
+  66: async (state, [milliseconds, ...fields]) => {
+    const delay = Number(text(milliseconds));
+    if (!Number.isInteger(delay) || delay < 1 || delay > 0x7fffffff) {
+      throw new Error(`a time limit is from 1 to 2147483647 milliseconds, not ${text(milliseconds)}`);
+    }
+    const [url, init] = outgoing(fields);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), delay);
+    try {
+      const reply = await received(state, await fetch(url, { ...init, signal: controller.signal }));
+      // A body that the abort cut short must not pass for a whole one.
+      return controller.signal.aborted ? [ABSENT, []] : reply;
+    } catch (error) {
+      if (controller.signal.aborted) return [ABSENT, []];
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  },
   // Read one field on demand. Keep incoming metadata off the outgoing request and its headers.
   53: async ({ request }, [name]) => {
     const cf = request?.cf, key = text(name);

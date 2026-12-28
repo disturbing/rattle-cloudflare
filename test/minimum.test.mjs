@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,7 +28,8 @@ async function minimumWorker(t, build) {
   const list = modules.map((name) => `(name = "${name}", ${name.endsWith('.wasm') ? 'wasm' : 'esModule'} = embed "${name}")`);
   writeFileSync(join(folder, 'config.capnp'), `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
-  services = [(name = "main", worker = (modules = [${list.join(', ')}], compatibilityDate = "2025-05-21"))],
+  services = [(name = "main", worker = (modules = [${list.join(', ')}], compatibilityDate = "2025-05-21", globalOutbound = "local")),
+    (name = "local", network = (allow = ["local"]))],
   sockets = [(name = "http", address = "127.0.0.1:0", http = (), service = "main")]);
 `);
   // The package's own launcher picks this machine's binary.
@@ -52,6 +54,27 @@ test('the minimum workerd serves a request that suspends', async (t) => {
   const base = await minimumWorker(t, '../examples/kv-json/build/');
   const reply = await fetch(base + '/nowhere');
   assert.deepEqual([reply.status, await reply.json()], [404, { error: 'no such page' }]);
+});
+
+// The limit runs on workerd's own timer here. The server never finishes, so only the limit can end these requests.
+test('the minimum workerd aborts a request that runs out of time, before the head and in the body', async t => {
+  const closed = [];
+  const server = createServer((request, response) => {
+    closed.push(once(response, 'close'));
+    if (request.url === '/body') response.writeHead(200).write('a part');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  const base = await minimumWorker(t, './build/fetch/');
+  for (const path of ['/head', '/body']) {
+    const reply = await fetch(base + '/within', {
+      headers: { 'x-target': `http://127.0.0.1:${server.address().port}${path}`, 'x-limit': '500' },
+    });
+    assert.deepEqual([reply.status, await reply.text()], [504, 'timed out']);
+  }
+  assert.equal(closed.length, 2);
+  await Promise.all(closed);
 });
 
 test('JWT encoding works across chunk boundaries on the minimum workerd', async t => {
