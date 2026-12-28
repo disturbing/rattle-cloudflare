@@ -1,6 +1,7 @@
 {
   "name": "rattle-kv-json",
   "main": "build/shim.mjs",
+  "build": { "command": "npm run build:kv-json", "watch_dir": "src" },
   // 2025-05-21 or later: a workerd that is too old for Rattle then refuses to start.
   "compatibility_date": "2026-12-17",
   // Not a real namespace: `wrangler dev` keeps its own. Put yours here before a deploy.

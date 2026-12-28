@@ -26,6 +26,19 @@ curl http://localhost:8787/users/ada
 
 Expect `{"name":"ada","bio":"Writes Workers"}`. If Wrangler chose another port, use that port in both commands.
 
+### Incremental builds
+
+`npm run dev` keeps one native compiler running until Wrangler exits. The build log
+says **compiled what changed** when the session answers. Save a syntax error and
+refresh to see its location. Save a fix to resume serving the Worker. If the compiler
+exits, the build falls back to a full compile and the next edit starts a new session.
+
+Run `node --test test/dev.test.mjs test/template.test.mjs` to check this locally.
+Across ten runs with three jobs in parallel on an Apple silicon Mac, the template
+served edits and diagnostics in 0.4–0.7 seconds (40 observations with Rattle
+`22a629a34`). The test reports elapsed time and checks the response and Wasm
+bytes. It has no performance threshold.
+
 ## Find your way around
 
 | When you want to change… | Start here |

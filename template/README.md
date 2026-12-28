@@ -9,7 +9,7 @@ Use Node.js 22.19 or later. On Linux, install `xz`. On Windows or Intel Macs, st
 
 ```sh
 npm install
-npx wrangler dev
+npm run dev
 ```
 
 Open the printed URL to see **Hello from Rattle!** Save a change and refresh.
@@ -32,6 +32,7 @@ npx wrangler deploy
 The dry run builds the bundle locally. The final command publishes it to Cloudflare.
 If you have multiple accounts, set `CLOUDFLARE_ACCOUNT_ID` first.
 
-The included npm scripts also support `npm run dev` and `npm run deploy`.
+Use `npm run dev` for incremental builds on native hosts. Direct `npx wrangler dev` and Docker
+rebuild the whole program. To pass Wrangler flags, try `npm run dev -- --port 8788`.
 
 [Examples](https://github.com/disturbing/rattle-cloudflare#examples) · [Worker roadmap](https://roadmap.rattled.dev/disturbing/rattle-cloudflare?view=progress)

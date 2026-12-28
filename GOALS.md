@@ -20,14 +20,16 @@ appears under Now. Checkboxes track individual tasks within a goal.
 - [ ] Let callers request `redirect: "manual"` and test the 3xx response and location header.
 
 ## G-002: Rebuild faster during local development
-- status: open
+- status: done
 - group: Developer tools
-- stage: next
 - scope: bin, template, test
-- why: Each edit currently triggers a full build.
+- why: Reusing the compiler shortens the wait between saving and seeing the new response.
 
-- [ ] Reuse the compiler across edits and compare incremental output with a clean build.
-- [ ] Verify recovery after a compile error and measure edit latency.
+- [x] Reuse the compiler across edits and compare incremental output with a clean build.
+- [x] Verify recovery after a compile error and measure edit latency.
+
+[The template test](test/template.test.mjs) verifies recovery and compares the final
+Wasm byte for byte with a fresh session. See [local development](CONTRIBUTING.md#incremental-builds).
 
 ## G-003: Verify more bindings on Cloudflare
 - status: open

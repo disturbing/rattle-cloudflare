@@ -17,14 +17,16 @@ With **Node.js 22.19+**, create a Worker from the [Wrangler template](template).
 npx github:disturbing/rattle-cloudflare init my-worker
 cd my-worker
 npm install
-npx wrangler dev
+npm run dev
 ```
 
 Open the URL Wrangler prints. You should see **Hello from Rattle!**
 Change the greeting in [`src/main.rs`](template/src/main.rs), save and refresh.
 
 The starter includes [`wrangler.jsonc`](template/wrangler.jsonc) with a custom build command.
-The first build downloads the compiler. Wrangler rebuilds on save.
+The first build downloads the compiler. `npm run dev` runs Wrangler and keeps a native Rattle compiler
+ready between saves. Edit a file in `src/` and look for **compiled what changed** in the build log.
+Docker and direct `npx wrangler dev` sessions use full builds. Deployments always use a fresh optimized build.
 
 <details>
 <summary>Can I use <code>wrangler init</code> or Cloudflare’s template CLI?</summary>
@@ -42,7 +44,7 @@ cd my-worker
 mv gitignore .gitignore
 mkdir -p .agents
 cp -R .claude/skills .agents/
-npx wrangler dev
+npm run dev
 ```
 
 The template already contains `AGENTS.md`. The copy step makes its Rattle skill available to Codex.

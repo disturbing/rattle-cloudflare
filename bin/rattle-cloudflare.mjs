@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { askSession, dev } from './dev.mjs';
 import { cache, native, pins, toolchain } from './toolchain.mjs';
 
 // Exports the module's mutable globals, so that the host can put a finished instance back as it was when new, and reuse it.
@@ -76,7 +77,7 @@ async function keepEntry(bytes, entry) {
   }
 }
 
-const usage = 'usage: rattle-cloudflare init FOLDER\n       rattle-cloudflare build [ROOT.rs] [--out DIR] [--object CLASS]... [--workflow CLASS]... [--no-optimize]\n       rattle-cloudflare check [ROOT.rs] [--rattle FOLDER] [--explain]';
+const usage = 'usage: rattle-cloudflare init FOLDER\n       rattle-cloudflare dev [WRANGLER OPTION]...\n       rattle-cloudflare build [ROOT.rs] [--out DIR] [--object CLASS]... [--workflow CLASS]... [--no-optimize]\n       rattle-cloudflare check [ROOT.rs] [--rattle FOLDER] [--explain]';
 const here = dirname(dirname(fileURLToPath(import.meta.url)));
 // The features that workerd has and that the backend emits. Not --all-features, which writes encodings V8 refuses.
 const features = ['bulk-memory', 'bulk-memory-opt', 'sign-ext', 'mutable-globals', 'nontrapping-float-to-int',
@@ -150,6 +151,12 @@ if (process.argv[2] === 'check') {
   process.exit(check(process.argv.slice(3)));
 }
 
+const own = process.env.RATTLE_CLOUDFLARE_COMPILER;
+if (process.argv[2] === 'dev') {
+  const home = native ? (own ? resolve(own) : await toolchain()) : undefined;
+  process.exit(await dev(process.argv.slice(3), home, cache));
+}
+
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   allowNegative: true,
@@ -189,25 +196,29 @@ const unchecked = readdirSync(dirname(root), { recursive: true }).filter((name) 
 if (unchecked.length > 0) {
   refuse(`error: this build checks no proof, so indexes and overflow in ${unchecked.sort().join(', ')} would go unchecked.\nName it .rs, or start it with #![dialect(Rust)].\n`);
 }
-// Another compiler than the pinned one: an unpacked release, or a folder with `bin/rattle` and `library`.
-const own = process.env.RATTLE_CLOUDFLARE_COMPILER;
-const home = own ? resolve(own) : await toolchain();
-// Only a folder without a compiled library uses this.
-const library = join(cache, 'own-library', createHash('sha256').update(own ? readFileSync(join(home, 'bin/rattle')) : pins.release).digest('hex').slice(0, 32));
-const level = values.optimize ? '-O3' : '';
-if (native) {
-  compile(join(here, 'bin/compile.sh'), [home, join(here, 'worker/src/lib.rs'), root, out, library, level]);
-} else {
-  // On Linux, what the container writes belongs to its user, and nobody else may read the module.
-  const user = process.platform === 'linux' ? ['--user', `${process.getuid()}:${process.getgid()}`] : [];
-  // The container has no network.
-  compile('docker', ['run', '--rm', '--platform', 'linux/amd64', '--network', 'none', ...user,
-    '-v', `${home}:/compiler:ro`, '-v', `${here}/bin:/tool:ro`, '-v', `${here}/worker:/worker:ro`,
-    '-v', `${dirname(root)}:/app:ro`, '-v', `${out}:/out`, pins.image,
-    'bash', '/tool/compile.sh', '/compiler', '/worker/src/lib.rs', `/app/${basename(root)}`, '/out', '/tmp/library', level]);
-}
-
 const raw = join(out, 'raw.wasm'), final = join(out, 'app.wasm');
+// Only development builds can use the compiler started by `dev`.
+const quick = !values.optimize && process.env.WRANGLER_COMMAND === 'dev' ? await askSession(root) : undefined;
+if (quick?.message) refuse(quick.message);
+if (quick?.module) {
+  writeFileSync(raw, quick.module);
+} else {
+  const home = own ? resolve(own) : await toolchain();
+  // Only a folder without a compiled library uses this.
+  const library = join(cache, 'own-library', createHash('sha256').update(own ? readFileSync(join(home, 'bin/rattle')) : pins.release).digest('hex').slice(0, 32));
+  const level = values.optimize ? '-O3' : '';
+  if (native) {
+    compile(join(here, 'bin/compile.sh'), [home, join(here, 'worker/src/lib.rs'), root, out, library, level]);
+  } else {
+    // On Linux, what the container writes belongs to its user, and nobody else may read the module.
+    const user = process.platform === 'linux' ? ['--user', `${process.getuid()}:${process.getgid()}`] : [];
+    // The container has no network.
+    compile('docker', ['run', '--rm', '--platform', 'linux/amd64', '--network', 'none', ...user,
+      '-v', `${home}:/compiler:ro`, '-v', `${here}/bin:/tool:ro`, '-v', `${here}/worker:/worker:ro`,
+      '-v', `${dirname(root)}:/app:ro`, '-v', `${out}:/out`, pins.image,
+      'bash', '/tool/compile.sh', '/compiler', '/worker/src/lib.rs', `/app/${basename(root)}`, '/out', '/tmp/library', level]);
+  }
+}
 // Only `rattle build` has the host make the memory. Its functions are f0, f1 and so on.
 const pages = importedPages(readFileSync(raw));
 const entry = pages > 0 && `f${WebAssembly.Module.exports(new WebAssembly.Module(readFileSync(raw))).filter(({ kind }) => kind === 'function').length - 1}`;
@@ -239,4 +250,4 @@ let shim = readFileSync(join(here, 'runtime/shim.mjs'), 'utf8');
 // Only a class can have methods for other Workers.
 if (values.entrypoint.includes('default')) shim = shim.replace('createWorker(program)', "createEntrypoint(program, 'default')");
 writeFileSync(join(out, 'shim.mjs'), shim + exported.join(''));
-console.error(`rattle-cloudflare: ${final} (${statSync(final).size} bytes)`);
+console.error(`rattle-cloudflare: ${final} (${statSync(final).size} bytes${quick?.module ? ', compiled what changed' : ''})`);
