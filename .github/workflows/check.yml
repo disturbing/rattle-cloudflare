@@ -1,5 +1,5 @@
-# Proves the examples. It needs a release of disturbing/rattle that has the recorded proofs of its library. Until there is one, and
-# the repository's variable RATTLE_CHECK_RELEASE has its tag, this job is skipped, and nothing says that anything is proved.
+# Proves the examples, with the release of disturbing/rattle that the repository's variable RATTLE_CHECK_RELEASE names. It has to have
+# the recorded proofs of its library. Without the variable this job is skipped, and nothing says that anything is proved.
 name: check
 on:
   push:

@@ -2,9 +2,8 @@
 // `rattle build --serve` of disturbing/rattle (compiler/backend/wasm/SERVE.md there). The builds that Wrangler starts ask it over a
 // socket. Whenever it can't answer, they compile as they do without it.
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { connect, createServer } from 'node:net';
 import { constants, tmpdir } from 'node:os';
@@ -16,7 +15,7 @@ const here = dirname(dirname(fileURLToPath(import.meta.url)));
 const variable = 'RATTLE_CLOUDFLARE_SESSION';
 const library = ['core', 'os', 'access', 'global', 'alloc', 'heap', 'std'];
 
-// Asks the session for a dev build. Gives `{ module }`, a path, or `{ message }` if the program doesn't compile, or nothing if there
+// Asks the session for a dev build. Gives `{ module }`, the Wasm bytes, or `{ message }` if the program doesn't compile, or nothing if there
 // is no session or it can't tell.
 export function askSession(root) {
   const address = process.env[variable];
@@ -30,7 +29,7 @@ export function askSession(root) {
     socket.on('close', () => {
       try {
         const { module, errors, count } = JSON.parse(text);
-        done(errors ? { message: describe(errors, count, dirname(root)) } : { module });
+        done(errors ? { message: describe(errors, count, dirname(root)) } : { module: Buffer.from(module, 'base64') });
       } catch {
         done(undefined);
       }
@@ -64,9 +63,11 @@ class Compiler {
 
   start() {
     const crates = [];
+    const prebuilt = existsSync(join(this.home, 'lib/wasm32/std.rti'));
     let below = '';
     for (const name of library) {
-      crates.push(`${name}=${join(this.home, 'library', name, 'src/lib.rt')}${below}`);
+      const path = prebuilt ? join(this.home, 'lib/wasm32', `${name}.rti`) : join(this.home, 'library', name, 'src/lib.rt') + below;
+      crates.push(`${name}=${path}`);
       below += `,${name}`;
     }
     const child = spawn(join(this.home, 'bin/rattle'), ['build', '--serve', '--unproved', '--target', 'wasm32', '--cache', join(this.cache, 'session'),
@@ -87,34 +88,54 @@ class Compiler {
       this.waiting.get(answer.id)?.(answer);
       this.waiting.delete(answer.id);
     });
-    // It says at every build that nothing proves its output, which the README says once.
-    createInterface({ input: child.stderr }).on('line', (line) => { if (!line.startsWith('note: no theorem')) console.error(`rattle-cloudflare: ${line}`); });
+    // Show each compiler disclaimer once per session.
+    const notes = new Set();
+    createInterface({ input: child.stderr }).on('line', (line) => {
+      if (notes.has(line)) return;
+      if (line.startsWith('note:')) notes.add(line);
+      console.error(`rattle-cloudflare: ${line}`);
+    });
   }
 
   // One build after the other, since a new one cancels the one that runs, which may be another Worker's.
   build(root) {
-    const answer = this.turn.then(() => this.send(root));
+    const answer = this.turn.then(() => this.send(root)).catch(() => ({}));
     this.turn = answer;
     return answer;
   }
 
   async send(root) {
+    if (this.closed) return {};
     if (!this.child) this.start();
-    const id = ++this.last, output = join(this.folder, `${createHash('sha256').update(root).digest('hex').slice(0, 16)}.wasm`);
-    const answer = await new Promise((done) => {
-      this.waiting.set(id, done);
-      this.child.stdin.write(`${JSON.stringify({
-        id, do: 'build', sources: dirname(root), output, level: 'dev', kind: 'program', main: 'app',
-        crates: [{ name: 'app', root: basename(root), uses: [...library, 'worker'] }],
-      })}\n`);
-    });
-    if (answer?.result === 'ok') return { module: output };
+    // The compiler requires an immutable source folder until it replies. An editor may save again mid-build.
+    const id = ++this.last, output = join(this.folder, `${id}.wasm`), sources = join(this.folder, `src-${id}`);
+    let answer;
+    try {
+      cpSync(dirname(root), sources, { recursive: true, verbatimSymlinks: true });
+      answer = await new Promise((done) => {
+        this.waiting.set(id, done);
+        this.child.stdin.write(`${JSON.stringify({
+          id, do: 'build', sources, output, level: 'dev', kind: 'program', main: 'app',
+          crates: [{ name: 'app', root: basename(root), uses: [...library, 'worker'] }],
+        })}\n`);
+      });
+    } finally {
+      rmSync(sources, { recursive: true, force: true });
+    }
+    if (answer?.result === 'ok') {
+      try {
+        return { module: readFileSync(output, 'base64') };
+      } finally {
+        rmSync(output, { force: true });
+      }
+    }
     // It reads only the folder of the root, and refuses a file from elsewhere, which an ordinary build takes.
     if (answer?.result !== 'failed' || answer.errors.some(({ code }) => code === 'load' || code === 'internal')) return {};
     return { errors: answer.errors, count: answer.error_count };
   }
 
   async stop() {
+    this.closed = true;
     const { child } = this;
     if (!child?.pid) return;
     const ended = once(child, 'exit');
@@ -125,7 +146,7 @@ class Compiler {
   }
 }
 
-async function open(home, cache) {
+export async function openSession(home, cache) {
   // The path of a socket has room for about 100 bytes, and some systems have long temporary folders.
   const usual = realpathSync(tmpdir()), parent = process.platform !== 'win32' && Buffer.byteLength(usual) > 80 ? '/tmp' : usual;
   // Only this user can open the folder, and so the socket.
@@ -135,7 +156,11 @@ async function open(home, cache) {
   const server = createServer({ allowHalfOpen: true }, (socket) => {
     socket.on('error', () => {}); // The build that asked was stopped.
     createInterface({ input: socket }).once('line', async (line) => {
-      socket.end(JSON.stringify(await compiler.build(resolve(JSON.parse(line).root))));
+      try {
+        socket.end(JSON.stringify(await compiler.build(resolve(JSON.parse(line).root))));
+      } catch {
+        socket.end('{}');
+      }
     });
   });
   try {
@@ -169,7 +194,7 @@ export async function dev(words, home, cache) {
   let session;
   if (home) {
     try {
-      session = await open(home, cache);
+      session = await openSession(home, cache);
       environment[variable] = session.address;
     } catch (error) {
       console.error(`rattle-cloudflare: each change compiles everything, as no compiler can wait for it: ${error.message}`);

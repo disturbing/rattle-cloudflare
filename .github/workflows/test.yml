@@ -7,11 +7,15 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       matrix:
+        os: [ubuntu-latest]
         node: ["22.19.0", "26"]  # The oldest that Wrangler takes, and the newest LTS.
+        include:
+          - { os: ubuntu-24.04-arm, node: "26" }
+          - { os: macos-15, node: "26" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -23,3 +27,8 @@ jobs:
       - run: npm run deploy:check
         env:
           WRANGLER_SEND_METRICS: "false"
+      # As on computers that the compiler doesn't run on.
+      - if: matrix.os == 'ubuntu-latest'
+        run: npm run build:rules
+        env:
+          RATTLE_CLOUDFLARE_DOCKER: "1"

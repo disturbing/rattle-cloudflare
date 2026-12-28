@@ -1,0 +1,115 @@
+# Goals
+
+The first open goal has highest priority. Pick one small part and link the goal
+ID in your PR. See [Contributing](CONTRIBUTING.md) for local checks.
+
+🟢 Open · 🛠️ Active · ⏸️ Paused · ✅ Done
+
+The [roadmap](https://roadmap.rattled.dev/disturbing/rattle-cloudflare?view=progress)
+counts finished goals by group. Open goals have a planned stage. Active work
+appears under Now. Checkboxes track individual tasks within a goal.
+
+## G-001: Expose request metadata and manual redirects
+- status: open
+- group: Worker APIs
+- stage: next
+- scope: worker/src, runtime, examples, test
+- why: A login flow needs to inspect a redirect before following it.
+
+- [ ] Read optional `request.cf` fields such as country and city, including when missing locally.
+- [ ] Let callers request `redirect: "manual"` and test the 3xx response and location header.
+
+## G-002: Rebuild faster during local development
+- status: done
+- group: Developer tools
+- scope: bin, template, test
+- why: Reusing the compiler shortens the wait between saving and seeing the new response.
+
+- [x] Reuse the compiler across edits and compare incremental output with a clean build.
+- [x] Verify recovery after a compile error and measure edit latency.
+
+[The template test](test/template.test.mjs) verifies recovery and compares the final
+Wasm byte for byte with a fresh session. See [local development](CONTRIBUTING.md#incremental-builds).
+
+## G-003: Verify more bindings on Cloudflare
+- status: open
+- group: Worker APIs
+- stage: next
+- scope: examples/platform, docs/guide.md
+- why: Several bindings only have stand-in tests or documentation.
+
+Use the [coverage table](docs/guide.md#what-is-covered) to choose a binding.
+Record the live operation, expected result, cleanup steps and any limits.
+
+## G-004: Reduce CPU time for loops and JSON
+- status: open
+- group: Performance
+- stage: later
+- scope: bench, worker/src, runtime
+
+Compare the [benchmark suite](bench/README.md) before and after on the same
+toolchain. Include JSON, primes, startup time and compressed module size.
+
+- [x] Write [JSON control escapes](bench/README.md#json-control-escapes) without temporary strings.
+- [ ] Reduce CPU time on the standard JSON and prime sieve workloads.
+
+## G-005: Extend source proofs to more Workers
+- status: open
+- group: Source proofs
+- stage: later
+- scope: check, bin/check.mjs, worker/src, examples/rules
+
+- [ ] Cover handlers registered with `Worker::new()`.
+- [ ] Support `Json` and `Binding`.
+- [ ] Express a rule about the returned response and reject a planted violation.
+
+## G-006: Build natively on Windows and Intel Macs
+- status: open
+- group: Developer tools
+- stage: later
+- scope: bin, toolchain.json, .github/workflows
+
+Verify downloaded archives and run the examples on each host without Docker.
+
+## G-007: Expand streaming and event handling
+- status: open
+- group: Worker APIs
+- stage: later
+- scope: worker/src, runtime, examples, test
+
+Track `passThroughOnException`, streamed R2 objects, HTMLRewriter, Workflow
+rollbacks, `connect` and streaming tail handlers. Add a runnable example and
+a workerd test for each feature.
+
+## G-008: Support richer RPC values
+- status: open
+- group: Worker APIs
+- stage: later
+- scope: worker/src, runtime, examples/rpc, test
+
+Round-trip functions, `RpcTarget` objects and bytes inside JSON results.
+
+## G-009: Integrate more compute and database services
+- status: open
+- group: Worker APIs
+- stage: later
+- scope: worker/src, examples/platform, docs/guide.md
+
+Cover Worker Loaders, Containers and a Postgres or MySQL client for Hyperdrive.
+Threads and raw system sockets remain outside the Workers runtime.
+
+## G-010: Build Workers with Rattle’s WebAssembly backend
+- status: done
+- group: Developer tools
+- scope: bin, toolchain.json
+
+[Shipped in #21](https://github.com/disturbing/rattle-cloudflare/pull/21).
+The pinned compiler builds the examples directly for wasm32.
+
+## G-011: Check simple handlers and custom rules
+- status: done
+- group: Source proofs
+- scope: check, examples/rules
+
+[Source checks](docs/guide.md#prove-it-optional) cover simple `serve` handlers
+and the rules example. G-005 tracks the remaining proof work.

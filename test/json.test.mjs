@@ -95,6 +95,7 @@ before(() => {
       { type: 'CompiledWasm', path: `${build}app.wasm` },
     ],
     compatibilityDate: '2026-12-17',
+    cf: {}, // No network lookup for this parser fixture.
   }));
 });
 after(async () => {
@@ -168,6 +169,16 @@ test('an error says where it is', async () => {
 test('numbers and names stay as they are written, and control characters are escaped', async () => {
   const same = ['-0', '1.0', '1E+05', '0.1000', '123456789012345678901234567890.5e-400', '{"b":1,"a":2,"b":3}', '"\\"\\\\\\n/é😀\u007f"', '"\\u0000\\u0008\\u0009\\u000d\\u001f"'];
   for (const path of ['/json', '/ref']) assert.deepEqual(await ask(path, same), same);
+});
+
+test('every control character has the same spelling in object keys and values', async () => {
+  const controls = Array.from({ length: 32 }, (_, code) => String.fromCharCode(code)).join('');
+  const input = JSON.stringify({ [controls]: 'é' + controls + ' 😀' });
+  // Newline uses the short escape. Even tab, backspace, form feed and CR use four hex digits.
+  const escaped = String.raw`\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\u0008\u0009\n\u000b\u000c\u000d\u000e\u000f`
+    + String.raw`\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f`;
+  const expected = `{"${escaped}":"é${escaped} 😀"}`;
+  for (const path of ['/json', '/ref']) assert.deepEqual(await ask(path, [input]), [expected]);
 });
 
 test('128 levels are read, and no more', async () => {

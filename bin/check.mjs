@@ -11,7 +11,8 @@ import { parseArgs } from 'node:util';
 export const usage = 'rattle-cloudflare check [ROOT.rs] [--rattle FOLDER] [--explain] [--fresh] [--threads COUNT]';
 
 const here = dirname(dirname(fileURLToPath(import.meta.url)));
-// The program is proved as for x86-64 Linux, as bin/compile.sh takes it, so that both read the same code.
+// The program is proved as for x86-64 Linux, since no proof takes WebAssembly as its target. bin/compile.sh reads the same code
+// but for one file of the library, core/src/num/fused.wasm32.rt, which has `mul_add` in place of the processor's instruction.
 const target = 'x86_64-linux';
 const library = ['core', 'os', 'access', 'global', 'alloc', 'heap', 'std'];
 // The modules of `worker` that have no proof. The verdict refuses a program that needs one of their functions.

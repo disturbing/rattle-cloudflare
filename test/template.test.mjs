@@ -1,13 +1,16 @@
 // Makes a project from the template, runs `rattle-cloudflare dev` on it as `npm run dev` does, and changes its code while that runs.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { openSession } from '../bin/dev.mjs';
+import { native, toolchain } from '../bin/toolchain.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 
@@ -46,12 +49,14 @@ test('a project from the template runs, and takes changes without a restart', as
   symlinkSync(join(repository, 'node_modules/wrangler'), join(modules, 'wrangler'));
   assert.equal(JSON.parse(readFileSync(join(project, 'package.json'), 'utf8')).scripts.dev, 'rattle-cloudflare dev');
 
+  const temp = join(folder, 'tmp');
+  mkdirSync(temp);
   const server = spawn(process.execPath, [join(repository, 'bin/rattle-cloudflare.mjs'), 'dev', '--port', '0', '--inspector-port', '0', '--ip', '127.0.0.1'], {
     cwd: project,
     // A group of its own, so that everything it starts ends with it.
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' },
+    env: { ...process.env, TMPDIR: temp, WRANGLER_SEND_METRICS: 'false', CI: '1' },
   });
   const ended = once(server, 'exit');
   t.after(async () => {
@@ -107,6 +112,24 @@ test('a project from the template runs, and takes changes without a restart', as
   await change('main.rs', 'const VERSION: &str = three;', 'mod words;\n\nconst VERSION: &str = words::WORD;', 'four');
   await change('words.rs', 'four', 'five', 'five');
   await kept();
-  // Only our own compiler can stay between builds.
-  assert.equal(lines.some((line) => line.includes('compiled what changed')), Boolean(process.env.RATTLE_CLOUDFLARE_COMPILER), lines.join('\n'));
+  const incremental = lines.filter((line) => line.includes('compiled what changed'));
+  if (!native) {
+    assert.equal(incremental.length, 0);
+    return;
+  }
+  assert.ok(incremental.length >= 4, lines.join('\n'));
+
+  // A cold session has the same source paths as the warm one. An ordinary build prefixes them with app/.
+  const own = process.env.RATTLE_CLOUDFLARE_COMPILER;
+  const cold = await openSession(own ? resolve(own) : await toolchain(), join(folder, 'cold-cache'));
+  try {
+    const out = join(folder, 'cold');
+    const { stderr } = await promisify(execFile)(process.execPath, [join(repository, 'bin/rattle-cloudflare.mjs'), 'build', '--object', 'Room', '--out', out], {
+      cwd: project, env: { ...process.env, WRANGLER_COMMAND: 'dev', RATTLE_CLOUDFLARE_SESSION: cold.address },
+    });
+    assert.match(stderr, /compiled what changed/);
+    assert.deepEqual(readFileSync(join(out, 'app.wasm')), readFileSync(join(project, 'build/app.wasm')));
+  } finally {
+    await cold.close();
+  }
 });

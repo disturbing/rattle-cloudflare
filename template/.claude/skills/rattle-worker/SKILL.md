@@ -16,7 +16,7 @@ description: Write, run, debug and deploy this Cloudflare Worker, which is writt
 4. `npx wrangler deploy --dry-run` does the optimized build, and exits with an error if the code doesn't compile.
    Run `npm run deploy` only if the user asked for a deploy.
 
-On Windows, Macs with Intel processors and ARM Linux, Docker has to be running.
+On Windows and Macs with Intel processors, Docker has to be running. On Linux, `xz` has to be installed.
 
 ## The language
 

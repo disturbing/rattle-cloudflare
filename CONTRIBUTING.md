@@ -1,0 +1,90 @@
+# Contributing to rattle-cloudflare
+
+For a small fix, go straight to a pull request. For larger changes, choose an
+[open goal](GOALS.md) and check [open PRs](https://github.com/disturbing/rattle-cloudflare/pulls)
+for work in progress. Mention the goal ID and the part you plan to tackle in an issue or draft PR.
+
+## Run a Worker locally
+
+Use Node 22.19 or newer. Linux needs `xz`. See the [platform notes](#toolchain)
+below. The first build downloads and verifies the pinned toolchain. Local tests
+use workerd and local bindings. No Cloudflare account is required.
+
+```sh
+git clone https://github.com/disturbing/rattle-cloudflare.git
+cd rattle-cloudflare
+npm ci
+npm run dev
+```
+
+Use the URL printed by Wrangler. In another terminal, try the KV example.
+
+```sh
+curl -X PUT --data 'Writes Workers' http://localhost:8787/users/ada
+curl http://localhost:8787/users/ada
+```
+
+Expect `{"name":"ada","bio":"Writes Workers"}`. If Wrangler chose another port, use that port in both commands.
+
+### Incremental builds
+
+`npm run dev` keeps one native compiler running until Wrangler exits. The build log
+says **compiled what changed** when the session answers. Save a syntax error and
+refresh to see its location. Save a fix to resume serving the Worker. If the compiler
+exits, the build falls back to a full compile and the next edit starts a new session.
+
+Run `node --test test/dev.test.mjs test/template.test.mjs` to check this locally.
+Across ten runs with three jobs in parallel on an Apple silicon Mac, the template
+served edits and diagnostics in 0.4–0.7 seconds (40 observations with Rattle
+`22a629a34`). The test reports elapsed time and checks the response and Wasm
+bytes. It has no performance threshold.
+
+## Find your way around
+
+| When you want to change… | Start here |
+| --- | --- |
+| The Rattle API | [worker/src](worker/src) and a matching [example](examples) |
+| JavaScript bindings and instance reuse | [runtime](runtime) and [the runtime guide](docs/guide.md#how-it-works) |
+| Compilation, scaffolding or checking | [bin](bin), [toolchain.json](toolchain.json) and [check](check) |
+| What new projects receive | [template](template) and [the init test](test/template.test.mjs) |
+| Performance | [Benchmarks and methodology](bench/README.md) |
+
+## Verify your change
+
+```sh
+npm run build:kv-json              # or build:chat, build:rpc, etc.
+node --test test/worker.test.mjs   # one suite after building its example
+npm test                           # rebuild all seven examples and run the tests
+npm run deploy:check               # bundle every example without uploading
+```
+
+Use local fixtures, private temporary directories and ephemeral ports for tests.
+Wait for readiness signals and repeat new tests in parallel before review.
+Keep generated builds, real account IDs and credentials out of commits.
+
+For proof changes, follow the [proof setup](docs/guide.md#prove-it-optional)
+and run `npm run check:examples`. The separate proof job runs only if
+`RATTLE_CHECK_RELEASE` is configured in GitHub. Say which checks you ran,
+which you skipped and whether you tested on Cloudflare. Include a small
+reproduction for bug fixes and update the guide if an API changes.
+
+## Toolchain
+
+| Needs | Minimum | Tested with |
+|---|---|---|
+| **workerd** | **1.20250521.0** (21 May 2025), the first with JSPI | 1.20250521.0 and 1.20261217.1 |
+| `compatibility_date` | `2025-05-21`, so that an older workerd refuses to start | `2026-12-17` |
+| Wrangler | any with that workerd or a later one | 4.177.0 |
+| Node, for building | 22.19.0, as Wrangler | 22.19.0 and 26 |
+
+Workers deployed to Cloudflare always run on a new enough workerd. The minimum matters for local and self-hosted ones.
+
+The compiler runs directly on Macs with Apple silicon, on x86-64 Linux with AVX2 and on ARM64 Linux. On Windows and other computers it runs in Docker for now.
+`RATTLE_CLOUDFLARE_DOCKER=1` uses Docker anywhere.
+
+To use another compiler than the pinned one, name its folder in `RATTLE_CLOUDFLARE_COMPILER`: an unpacked release, or any folder with
+`bin/rattle` and `library/` whose compiler has `rattle build --target wasm32`.
+
+`rattle-cloudflare build src/main.rs --out build` writes `app.wasm`, `host.mjs` and `shim.mjs`. Point `main` in `wrangler.jsonc` at
+`build/shim.mjs`, and `wrangler dev` and `wrangler deploy` work as for any Worker. The template has Wrangler run the build itself, through
+`build.command`. For `wrangler dev` the module isn't optimized, so it builds faster and is larger and slower.

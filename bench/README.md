@@ -35,6 +35,37 @@ a wrong one ends the run.
 
 The figures and every sample are in [`results`](results).
 
+**All figures above are from before 2026-12-25,** when the compiler had another WebAssembly backend. Rattle alone, before and after, on the same
+computer under load (54 to 62 on 18 cores), medians of five rounds:
+
+| ms of CPU for a request | hello | kv | json | primes | mandelbrot | Upload, gzipped |
+|---|--:|--:|--:|--:|--:|--:|
+| Earlier backend | 0.16 | 0.23 | 0.45 | 7.53 | 2.29 | 75 KiB |
+| Present backend | 0.14 | 0.20 | 0.37 | 3.73 | 2.15 | 101 KiB |
+
+### JSON control escapes
+
+The standard JSON response contains no control characters. To exercise the
+escape writer, we also ran `/json` with 100 distinct customers, each with
+one 100-cent item. Each name was a three-digit index (000–099) followed by
+16 copies of `\tfield\tvalue\r\n`. That puts 4,800 tabs and carriage returns
+in each response. Writing their hex escapes directly saved **37%** of the
+request CPU time on this synthetic case.
+
+| Rattle | Standard JSON | JSON with controls | Primes | Local startup¹ | Gzipped bundle |
+|---|--:|--:|--:|--:|--:|
+| Before (`51a533d`) | 422 µs | 1,188 µs | 3,446 µs | 30 ms | 100.8 KiB |
+| Direct escapes | 401 µs | 750 µs | 3,375 µs | 30 ms | 100.3 KiB |
+
+Request times are medians of seven local rounds on a busy Apple M5 Max with
+Rattle `22a629a34`, Binaryen 134 and workerd 1.20261217.1. The standard JSON
+and primes samples overlapped across builds, so we can't conclude those
+workloads got faster. The gzipped Wasm module shrank from 92,444 to 91,922 bytes.
+
+¹ Median process CPU through the first correct `/hello` response in nine
+fresh workerd processes per build, with 10 ms resolution. This includes
+server startup and doesn't measure Cloudflare isolate startup.
+
 ## How it is measured
 
 - **CPU time, not requests a second.** It is what Cloudflare bills and limits, and it depends less on what else the computer does.
