@@ -70,6 +70,27 @@ before(async () => {
           controller.close();
         },
       })),
+    }, {
+      name: 'forwarder', modules: true, compatibilityDate: '2026-12-17', serviceBindings: { BACKEND: 'main' },
+      script: `export default {
+        async fetch(request, env) {
+          const socket = env.BACKEND.connect('echo:1234', { allowHalfOpen: true });
+          const writer = socket.writable.getWriter();
+          const reader = socket.readable.getReader();
+          const bytes = new Uint8Array(await request.arrayBuffer());
+          await writer.write(bytes);
+          const result = new Uint8Array(bytes.length);
+          let offset = 0;
+          while (offset < bytes.length) {
+            const { value, done } = await reader.read();
+            if (done) throw new Error('connection closed before echo');
+            result.set(value, offset);
+            offset += value.length;
+          }
+          await writer.close();
+          return new Response(result);
+        }
+      }`,
     }, { name: 'stand-ins', modules: true, script: standIns, tails: ['main'], compatibilityDate: '2026-12-17' }],
   }));
   await worker.ready;
@@ -170,6 +191,14 @@ test('limits a rate', async () => {
   // A new minute may begin once on the way, which allows two more.
   assert.equal(all[0], 'allowed');
   assert.ok(all.includes('over'), String(all));
+});
+
+test('echoes bytes through an inbound service binding connection', async () => {
+  const forwarder = await worker.getWorker('forwarder');
+  const bytes = new Uint8Array([0, 255, 123, 128, 14, 0]);
+  const reply = await forwarder.fetch('https://forward.test/', post(bytes));
+  assert.equal(reply.status, 200);
+  assert.deepEqual(new Uint8Array(await reply.arrayBuffer()), bytes);
 });
 
 test('talks over TCP', async () => {

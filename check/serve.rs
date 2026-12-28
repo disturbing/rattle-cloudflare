@@ -51,6 +51,11 @@ impl Worker {
         self
     }
 
+    pub fn connect<H: Fn(crate::Connection) -> Result<(), Error>>(self, handler: H) -> Worker {
+        let _ = handler(crate::streams::connection(fields()));
+        self
+    }
+
     pub fn email<H: Fn(Email) -> Result<(), Error>>(self, handler: H) -> Worker {
         let _ = handler(incoming::email(fields()));
         self

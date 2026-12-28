@@ -2,12 +2,20 @@
 //! events, and other bindings by the names of their methods.
 
 use worker::{
-    Ai, Answer, Binding, Body, Cache, Dispatch, Email, Error, Headers, Json, Kv, RateLimit, Request, Response, Retries, Service,
+    Ai, Answer, Binding, Body, Cache, Connection, Dispatch, Email, Error, Headers, Json, Kv, RateLimit, Request, Response, Retries, Service,
     SocketMessage, StepError, Steps, Stream, Tcp, WebSocket, Worker, WorkflowEvent, Workflows, fetch_streamed,
 };
 
 fn main() {
-    Worker::new().fetch_streamed(handle).email(receive).tail(watch).workflow("Order", order).run();
+    Worker::new().fetch_streamed(handle).connect(echo).email(receive).tail(watch).workflow("Order", order).run();
+}
+
+// Echo binary data to the forwarding Worker, preserving each chunk.
+fn echo(connection: Connection) -> Result<(), Error> {
+    while let Some(bytes) = connection.socket.read()? {
+        connection.socket.write(&bytes[..])?;
+    }
+    Ok(())
 }
 
 fn handle(request: Request, body: Stream) -> Response {
