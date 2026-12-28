@@ -268,6 +268,8 @@ generate disposable RSA keys, and intercept outbound requests. The separate
 | `hmac_sha256(secret, data)` | 32 MAC bytes using the UTF-8 secret |
 | `verify_hmac_sha256(secret, data, signature)` | Boolean from Web Crypto verification of a raw MAC |
 | `sign_rs256(secret, data)` | Raw RSA signature with SHA-256 |
+| `seal(secret, data, bound)` | A 12-byte nonce, the ciphertext and a 16-byte tag, encrypted with AES-256-GCM |
+| `open(secret, sealed, bound)` | The bytes that were sealed |
 | `base64url(data)` | URL-safe text without padding for JWT parts |
 
 Pass a binding name as `secret`. The host imports each key as non-extractable
@@ -275,6 +277,15 @@ with only the needed permission. Keep binding names fixed in trusted code.
 [Web Crypto](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/)
 handles signing and verification. Invalid signatures return `Ok(false)`.
 Configuration and key import failures return `Err`.
+
+`seal` and `open` take a secret of 32 random bytes in standard Base64, such as
+`openssl rand -base64 32` prints. The host makes a new random nonce for each
+`seal`. `bound` is authenticated but neither encrypted nor stored. Name in it what
+the data belongs to, such as a table and a row, and `open` refuses the data
+anywhere else. A wrong key, other `bound` bytes and changed data all return the
+same `Err`. To change the key later, store beside the sealed data which secret
+sealed it. With random nonces, seal at most 2^32 times with one key
+([NIST SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final)).
 
 For your own GitHub App, set `GITHUB_CLIENT_ID` to its client ID and store
 `WEBHOOK_SECRET` and `GITHUB_PRIVATE_KEY` as Worker secrets. The RSA private key

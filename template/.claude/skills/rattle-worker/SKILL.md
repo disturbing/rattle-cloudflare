@@ -110,7 +110,7 @@ Name the binding in `wrangler.jsonc`, and use that name in the code. `wrangler.j
 | Long polling | In a Durable Object fetch, `object.wait_for_signal("topic", 30000)?`. Wake with `wake_one` or `wake_all`. Signals are ephemeral. |
 | Methods of another Worker | `Binding::new("MATHS").call("add", vec![..]).json()?` |
 | Variables and secrets | `variable("NAME")?` |
-| Web Crypto | `worker::crypto::{sha256, hmac_sha256, verify_hmac_sha256, sign_rs256, base64url}`. Pass a fixed secret binding name for HMAC and RSA. See `examples/signing`. |
+| Web Crypto | `worker::crypto::{sha256, hmac_sha256, verify_hmac_sha256, sign_rs256, seal, open, base64url}`. Pass a fixed secret binding name. `seal` and `open` are AES-256-GCM, with a secret of 32 bytes in Base64. See `examples/signing`. |
 | Workflows | `Workflows` starts them, `Steps` does the steps |
 | Workers AI | `Ai::new("AI").run(model, input, None)?` |
 | Other Workers, HTTP, TCP | `Service`, `fetch`, `fetch_within(&request, milliseconds)` for a time limit, `Tcp` |
