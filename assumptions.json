@@ -2,7 +2,11 @@
   "version": 1,
   "sources": {
     "local": { "ttl_seconds": 86400 },
-    "hosted": { "ttl_seconds": 172800 }
+    "hosted": {
+      "ttl_seconds": 2592000,
+      "optional": true,
+      "refresh_hint": "Run npm run sync:hosted to read shared evidence. If the observer or dependencies changed, suggest a maintainer refresh in the Hosted observations workflow after merge."
+    }
   },
   "assumptions": {
     "cloudflare.d1.atomic_batch": {

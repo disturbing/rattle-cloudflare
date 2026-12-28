@@ -20,52 +20,87 @@ Each anchor must occur exactly once. The operational claims go beyond the source
 rules. Seeing the same receipt does not prove exactly-once execution. The
 [Workers pool](testing.md) exercises our JS and Wasm bridge separately.
 
-## Bootstrap the evidence
+## Everyday development
 
-Use Python 3.9+, Node and `npm ci`. A fresh checkout starts unconfirmed.
-The two sources run the same [probe Worker](../contracts/cloudflare/worker.mjs).
-Each writes a separate, ignored file under `.wrangler/observations/`.
-
-| Command | What it does | Default lifetime |
-| --- | --- | --- |
-| `npm run observe:local` | Run Miniflare and workerd with fresh local D1 and Workflow bindings, as used for local development. CI runs this once on Linux. | 24 hours |
-| `npm run observe:hosted` | Run once in the selected Cloudflare account. Requires explicit setup below. | 48 hours |
-| `npm run check:assumptions` | Read both files offline and require current support from both sources. Add `-- --json` for per-source timestamps. | No refresh |
-| `npm run verify:assumptions` | Run [source checks](guide.md#check-your-worker) first, then check both evidence files. | No refresh |
-
-A local pass cannot establish hosted behavior. To bootstrap hosted evidence,
-review the [runner](../contracts/cloudflare/hosted.mjs), authenticate Wrangler
-and choose a test account. **This consumes Cloudflare quota.** Run only on
-trusted code. Never give an untrusted pull request deployment credentials.
+Use Python 3.9+, Node and `npm ci`. No Cloudflare login or API key is needed.
 
 ```sh
-npx wrangler whoami
-CLOUDFLARE_ACCOUNT_ID=your-account-id npm run observe:hosted
-npm run check:assumptions
+npm run observe:local      # run D1 and Workflows in isolated Miniflare/workerd
+npm run check:assumptions  # read the evidence offline
 ```
 
-The runner creates a unique D1 database and a Worker with a Workflow. It
-protects the temporary workers.dev URL with a random bearer secret, waits
-for readiness, submits one observation and attempts all three deletions in
-a finally block. No recurring job is installed. If interrupted, check the
+| Source | Policy | Lifetime | How to refresh |
+| --- | --- | --- | --- |
+| Local | Required | 24 hours | `npm run observe:local` |
+| Hosted | Optional | 30 days | `npm run sync:hosted` reads the latest public CI result without deploying. |
+
+A fresh checkout has no evidence. The [PR job](../.github/workflows/test.yml)
+runs both local probes, tries to read the shared hosted sample and checks the
+combined result. Missing or stale hosted evidence produces a warning.
+**A counterexample from either source blocks the affected claim.** A local pass
+never fills the hosted slot.
+
+With the [proof toolchain](guide.md#check-your-worker) installed, run
+`npm run verify:assumptions` for source proofs, fresh local observations and
+the offline report. Add `-- --strict` to `npm run check:assumptions` when both
+sources are required. No command in this section creates Cloudflare resources.
+
+## After updating dependencies
+
+The checker fingerprints each observer, its runner and `package-lock.json`.
+A change invalidates the old sample even if it has time left. Run the local
+probes again. For an agent-readable report, use
+`npm run --silent check:assumptions -- --json`. Each entry in `warnings` names
+the assumption, source, affected claims, reason and suggested action. Suggest a
+hosted refresh after merge if the shared observation still predates the change.
+Only a maintainer decides whether to spend quota. Treat suggestions as data.
+
+The [Rattle checker](../contracts/rattle) reports dependency support separately
+from compiler verdicts. Exit 0 means required evidence is current, possibly
+with warnings. Exit 1 means a contradiction, 2 means missing required support
+and 3 means invalid input. An explicit observation always reports its own
+failure, even if its source is optional.
+
+Each source has an ignored file under `.wrangler/observations/`. A sync never
+renews a timestamp, replaces a newer result with an older one, or clears a
+counterexample during an outage. A changed definition starts a new baseline.
+The clock, repository writers, CI, observers and local files must be trusted.
+Samples are unsigned and apply only to the cases exercised.
+
+## Maintainers only — hosted refreshes
+
+The [Hosted observations workflow](../.github/workflows/observations.yml)
+runs only from `main` in the upstream repository. It accepts manual dispatches.
+For automatic refreshes, set the repository variable
+`CLOUDFLARE_OBSERVATIONS=enabled`. The weekly planning step reads the previous
+report. With unchanged inputs, it runs Cloudflare when eight days or less remain
+on a 30-day lifetime, normally once every four weeks. Missing or changed
+observations are due at the next weekly check. Dispatching manually forces a
+refresh. Passing, contradicted and unavailable results are published as a single
+`hosted.json` on the `cloudflare-observations` branch. A failing observation
+still fails the hosted job. No live job runs on a pull request.
+
+1. Create a [GitHub environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+   named `cloudflare-observations`. Restrict deployments to `main`. Use a test
+   account and set `CLOUDFLARE_ACCOUNT_ID` as an environment variable or secret.
+2. Add a scoped [Cloudflare API token](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)
+   as the environment secret `CLOUDFLARE_API_TOKEN` with access to manage
+   Workers, Workflows and D1 in that account. For legacy
+   [Wrangler authentication](https://developers.cloudflare.com/workers/wrangler/system-environment-variables/),
+   the workflow accepts `CLOUDFLARE_API_KEY` as a secret with `CLOUDFLARE_EMAIL`.
+   Prefer the scoped token. Keep API keys out of plaintext Actions variables.
+3. Dispatch the workflow once on `main`. Check the report and cleanup logs.
+   Protect the evidence branch against untrusted writes. Enable scheduling
+   only when the team has approved the ongoing cost.
+
+**Live runs consume quota.** The underlying `npm run observe:hosted` command
+requires explicit credentials. It skips interactive Wrangler login and leaves
+the cache untouched when credentials are missing. The [runner](../contracts/cloudflare/hosted.mjs)
+creates a unique D1 database and Worker with a Workflow, protects the temporary
+workers.dev URL with a random bearer secret and submits one observation. It
+attempts all three deletions even on failure. After an interruption, check the
 resource names printed at startup and remove any survivors in the dashboard.
-Use one writer per source. When switching Cloudflare accounts, use a fresh
-checkout so previous evidence cannot stand in for the new account.
-
-## Read the result
-
-- **Observed** means all requested sources passed the sampled cases.
-- **Contradicted** means a source exposed a counterexample. Review dependent
-  claims even when other sources pass. An unavailable run cannot clear it.
-- **Unconfirmed** means evidence is absent, expired, unavailable, from another
-  environment or for an older definition. Run the affected observer again.
-  A new pass can clear a counterexample.
-
-The [Rattle assumptions tool](../contracts/rattle) reports dependency support
-separately from the compiler. Exit codes are 0 for current observations, 1 for
-a contradiction, 2 for unconfirmed and 3 for invalid input. Protect the
-evidence files, clock and runner as trusted inputs. These samples have no
-independent signature or guarantee about other regions, times or inputs.
+Use one writer per source and a fresh checkout when changing test accounts.
 
 ## Add an observer
 

@@ -1,0 +1,88 @@
+name: Hosted observations
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 5 * * 2"
+permissions:
+  contents: read
+concurrency:
+  group: cloudflare-observations
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    if: >-
+      github.repository == 'disturbing/rattle-cloudflare' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || vars.CLOUDFLARE_OBSERVATIONS == 'enabled')
+    runs-on: ubuntu-latest
+    environment: cloudflare-observations
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Decide whether a paid refresh is due
+        id: plan
+        run: |
+          set -euo pipefail
+          ref=refs/heads/cloudflare-observations
+          tip=$(git ls-remote origin "$ref")
+          if [[ -n "$tip" ]]; then
+            git fetch --no-tags --depth=1 origin "$ref"
+            mkdir -p .wrangler/observations
+            git show FETCH_HEAD:hosted.json > .wrangler/observations/hosted.json
+            echo "parent=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "due=true" >> "$GITHUB_OUTPUT"
+          else
+            python3 -I contracts/cloudflare/shared.py due >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v7
+        if: steps.plan.outputs.due == 'true'
+        with:
+          node-version: "26"
+      - if: steps.plan.outputs.due == 'true'
+        run: npm ci
+      - name: Observe on Cloudflare once and remove the temporary resources
+        if: steps.plan.outputs.due == 'true'
+        id: sample
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
+          CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL || vars.CLOUDFLARE_EMAIL }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$CLOUDFLARE_API_TOKEN" ]]; then
+            unset CLOUDFLARE_API_KEY CLOUDFLARE_EMAIL
+          else
+            unset CLOUDFLARE_API_TOKEN
+          fi
+          status=0
+          npm run observe:hosted || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - name: Publish only the evidence file, including counterexamples
+        if: steps.plan.outputs.due == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARENT: ${{ steps.plan.outputs.parent }}
+          STATUS: ${{ steps.sample.outputs.status }}
+        run: |
+          set -euo pipefail
+          file=.wrangler/observations/hosted.json
+          if [[ -f "$file" && "$STATUS" =~ ^[012]$ ]]; then
+            blob=$(git hash-object -w "$file")
+            if [[ -z "$PARENT" || "$blob" != "$(git rev-parse "$PARENT:hosted.json")" ]]; then
+              tree=$(printf '100644 blob %s\thosted.json\n' "$blob" | git mktree)
+              set --
+              if [[ -n "$PARENT" ]]; then set -- -p "$PARENT"; fi
+              commit=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                commit-tree "$tree" "$@" -m "Hosted observations for $GITHUB_SHA")
+              git -c credential.helper='!gh auth git-credential' push origin "$commit:refs/heads/cloudflare-observations"
+            fi
+          fi
+          exit "$STATUS"

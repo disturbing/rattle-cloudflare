@@ -161,4 +161,5 @@ and the rules example. G-005 extends these checks to event handlers.
 
 - [x] Link [operational claims](assumptions.json) to source contracts and named Cloudflare assumptions.
 - [x] Observe D1 batch rollback and Workflow replay in an isolated Worker.
-- [x] [Check separate local and hosted lifetimes](docs/assumptions.md) and flag missing or contradictory evidence.
+- [x] [Require local observations](docs/assumptions.md) and warn about expired or missing hosted evidence.
+- [x] Share optional [hosted observations](.github/workflows/observations.yml) without giving contributors deployment credentials.

@@ -58,7 +58,10 @@ def load(path):
     for group in ("sources", "assumptions", "claims"):
         require(names(data[group]), "invalid or empty " + group)
     for key, source in data["sources"].items():
-        require(set(source) == {"ttl_seconds"} and positive(source["ttl_seconds"]), "bad TTL: " + key)
+        require(isinstance(source, dict) and set(source) <= {"ttl_seconds", "optional", "refresh_hint"}
+                and positive(source.get("ttl_seconds")) and type(source.get("optional", False)) is bool
+                and strings([source.get("refresh_hint", "refresh")]), "bad source: " + key)
+    require(any(not src.get("optional") for src in data["sources"].values()), "need a required source")
     hashes = {}
     for key, item in data["assumptions"].items():
         require(set(item) - {"max_age_seconds"} == {"statement", "observer"} and
@@ -156,17 +159,25 @@ def assess(record, ttl, now):
     return dict(status=status, detail=detail, observed_at=record["at"], expires_at=expires)
 
 
-def report(data, observations, now):
-    assumptions, claims = {}, {}
+def report(data, observations, now, strict=False):
+    assumptions, claims, warnings = {}, {}, []
     for key, item in data["assumptions"].items():
-        sources = {}
+        sources, blocking = {}, []
         for env, results in observations.items():
-            ttl = data["sources"][env]["ttl_seconds"]
+            source = data["sources"][env]
+            ttl = source["ttl_seconds"]
             sources[env] = assess(results.get(key), min(ttl, item.get("max_age_seconds", ttl)), now)
-        assumptions[key] = dict(status=summarize(sources.values()), sources=sources)
+            state = sources[env]
+            if not strict and source.get("optional") and state["status"] == "unconfirmed":
+                warnings.append(dict(source=env, assumption=key, reason=state["detail"],
+                                     claims=[c for c, v in data["claims"].items() if key in v["requires"]],
+                                     suggestion=source.get("refresh_hint", "Refresh " + env + " evidence.")))
+            else:
+                blocking.append(state)
+        assumptions[key] = dict(status=summarize(blocking), sources=sources)
     for key, claim in data["claims"].items():
         claims[key] = dict(claim, status=summarize(assumptions[k] for k in claim["requires"]))
-    return dict(assumptions=assumptions, claims=claims)
+    return dict(assumptions=assumptions, claims=claims, warnings=warnings)
 
 
 def main(argv, now=time.time):
@@ -176,6 +187,7 @@ def main(argv, now=time.time):
     parser.add_argument("--environment", action="append", required=True)
     parser.add_argument("--evidence", type=Path, action="append", required=True)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--strict", action="store_true", help="require optional sources too")
     split = argv.index("--") if "--" in argv else len(argv)
     args = parser.parse_args(argv[:split])
     command = argv[split + 1:]
@@ -189,7 +201,11 @@ def main(argv, now=time.time):
         start = int(now())
         records = {env: evidence(path, env, data["sources"][env]["ttl_seconds"], hashes, command, start)
                    for env, path in zip(envs, args.evidence)}
-        result = report(data, records, int(now()))
+        if not command:
+            # Omitting a required path must never make a dependency disappear.
+            for env in data["sources"]:
+                records.setdefault(env, {})
+        result = report(data, records, int(now()), strict=args.strict or bool(command))
         if args.json:
             print(json.dumps(result, indent=2))
         else:
@@ -200,6 +216,9 @@ def main(argv, now=time.time):
                         stamp = datetime.fromtimestamp(state["expires_at"], timezone.utc)
                         expiry = "until " + stamp.isoformat()
                     print(env, key, state["status"], expiry, "-", ascii(state["detail"]))
+            for warning in result["warnings"]:
+                print("WARNING", warning["source"], warning["assumption"], "-",
+                      ascii(warning["reason"]), ascii(warning["suggestion"]), file=sys.stderr)
             for key, claim in result["claims"].items():
                 print("dependencies for", key, claim["status"], "-", ascii(claim["statement"]))
         return {"observed": 0, "contradicted": 1, "unconfirmed": 2}[summarize(result["claims"].values())]
