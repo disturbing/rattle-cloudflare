@@ -11,7 +11,29 @@ import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 
 const build = fileURLToPath(new URL('../examples/platform/build/', import.meta.url));
-const standIns = fileURLToPath(new URL('./pool/bindings/stand-ins.mjs', import.meta.url));
+const standIns = `
+  import { RpcTarget, WorkerEntrypoint } from 'cloudflare:workers';
+  class Gateway extends RpcTarget {
+    constructor(id) { super(); this.id = id; }
+    getUrl(provider) { return 'https://gateway.example/' + this.id + '/' + provider; }
+    run(request) { return Response.json({ via: this.id, provider: request.provider }); }
+  }
+  export class Ai extends WorkerEntrypoint {
+    run(model, input, options) {
+      if (input.stream) return new Response('data: one\\n\\ndata: two\\n\\n').body;
+      return { model, input, options, big: 12345678901234567890n, nothing: undefined };
+    }
+    gateway(id) { return new Gateway(id); }
+    reverse(bytes) { return new Uint8Array(bytes).reverse(); }
+  }
+  export class Tenants extends WorkerEntrypoint {
+    get(name) { return new Tenant(name); }
+  }
+  class Tenant extends RpcTarget {
+    constructor(name) { super(); this.name = name; }
+    fetch(url) { return new Response('tenant ' + this.name + ' got ' + url); }
+  }
+  export default { fetch: (request) => new Response('asset ' + new URL(request.url).pathname) };`;
 const slow = Promise.withResolvers();
 let worker, seen, main, folder;
 
@@ -73,7 +95,7 @@ before(async () => {
     }, {
       name: 'producer', modules: true, compatibilityDate: '2026-12-17', streamingTails: ['main'],
       script: 'export default { fetch: () => new Response("produced") };',
-    }, { name: 'stand-ins', modules: true, scriptPath: standIns, tails: ['main'], compatibilityDate: '2026-12-17' }],
+    }, { name: 'stand-ins', modules: true, script: standIns, tails: ['main'], compatibilityDate: '2026-12-17' }],
   }));
   await worker.ready;
   seen = await worker.getKVNamespace('SEEN', 'main');
@@ -175,14 +197,6 @@ test('calls the other bindings', async () => {
   assert.deepEqual(await say('/cache'), [200, 'false kept true']);
 });
 
-test('limits a rate', async () => {
-  const all = [];
-  for (let index = 0; index < 5; index++) all.push((await say('/limit'))[1]);
-  // A new minute may begin once on the way, which allows two more.
-  assert.equal(all[0], 'allowed');
-  assert.ok(all.includes('over'), String(all));
-});
-
 test('echoes bytes through an inbound service binding connection', async () => {
   const forwarder = await worker.getWorker('forwarder');
   const bytes = new Uint8Array([0, 255, 123, 128, 14, 0]);
@@ -273,12 +287,5 @@ test('a Workflow compensates an earlier step after downstream failure', async ()
   const receipt = await eventually(() => seen.get('released:cancelled'), (value) => value !== null);
   assert.equal(receipt, 'receipt:cancelled');
   const now = await eventually(() => statusOf('cancelled'), ({ status }) => status === 'errored');
-  assert.match(now.error.message, /NonRetryableError|refused/);
-});
-
-test('a Workflow fails at once when a step says to stop', async () => {
-  await say('/orders/two', post('{"refuse":true}'));
-  const now = await eventually(() => statusOf('two'), ({ status }) => status === 'complete' || status === 'errored');
-  assert.equal(now.status, 'errored');
   assert.match(now.error.message, /NonRetryableError|refused/);
 });

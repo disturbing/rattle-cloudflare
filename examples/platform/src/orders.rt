@@ -1,0 +1,52 @@
+#![dialect(Rust)]
+
+ghost { from text.TextBytes use bytes as utf8 };
+ghost { from Rattle.worker.types use workflows-StepError as StepError };
+
+use crate::whole_text;
+use worker::{Error, Json, Response, StepError, Stream, Workflows};
+
+/// POST starts an order, GET gives its status, and PUT pays it.
+pub fn handle(method: &str, id: &str, body: Stream) -> Result<Response, Error>
+    ensures created { (reply : _) → result ≡ Ok reply → method.now ≡ utf8 "POST" → reply.status ≡ 201 }
+    ensures other { (reply : _) → result ≡ Ok reply → method.now ≢ utf8 "POST" → reply.status ≡ 200 }
+{
+    let orders = Workflows::new("ORDERS");
+    Ok(match method {
+        "POST" => Response::text(201, &orders.create(Some(id), Json::parse(&whole_text(body)?)?)?),
+        "PUT" => {
+            orders.send_event(id, "paid", Json::parse(&whole_text(body)?)?)?;
+            Response::text(200, "sent")
+        }
+        _ => Response::json(200, &orders.status(id)?.write()),
+    })
+}
+
+/// A failed KV write retries, even after the first attempt.
+pub fn reservation(attempt: usize, written: Result<(), Error>) -> Result<String, StepError>
+    ensures storage { (error : _) → written ≡ Err error → result ≡ Err (StepError.Retry error.field-0) }
+    ensures busy { written ≡ Ok tt → attempt ≡ 1 → result ≡ Err (StepError.Retry (utf8 "busy")) }
+    ensures reserved { (error : _) → written ≡ Ok tt → 1 < attempt → result ≢ Err error }
+{
+    if let Err(error) = written {
+        return Err(StepError::Retry(error.0));
+    }
+    if attempt == 1 { Err(StepError::Retry(String::from("busy"))) } else { Ok(format!("reserved on try {attempt}")) }
+}
+
+/// A refusal is terminal even if the engine would otherwise retry a failed step.
+pub fn refuse() -> Result<String, StepError>
+    ensures terminal { result ≡ Err (StepError.Stop (utf8 "refused")) }
+{
+    Err(StepError::Stop(String::from("refused")))
+}
+
+/// Only the hold step has a receipt to release.
+pub fn receipt(step: &str, output: Option<String>) -> Option<String>
+    ensures selected { (value : _) → result ≡ Some value ↔ (step.now ≡ utf8 "hold" × output ≡ Some value) }
+{
+    match step {
+        "hold" => output,
+        _ => None,
+    }
+}

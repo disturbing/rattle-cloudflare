@@ -1,0 +1,28 @@
+#![dialect(Rust)]
+
+use worker::SocketMessage;
+
+ghost { from text.TextBytes use bytes as utf8 };
+ghost { from Rattle.app.types use messages-Delivery as Delivery };
+ghost { from Rattle.worker.types use sockets-SocketMessage as SocketMessage };
+
+pub enum Delivery {
+    Close(u16),
+    Broadcast(String),
+    Echo(Vec<u8>),
+}
+
+/// A binary message always goes back to its sender, even if its bytes spell "/leave".
+pub fn route(message: SocketMessage) -> Delivery
+    ensures binary { (bytes : _) → message ≡ SocketMessage.Binary bytes → result ≡ Delivery.Echo bytes }
+    ensures leave { message ≡ SocketMessage.Text (utf8 "/leave") → result ≡ Delivery.Close 3000 }
+    ensures text { (line : _) → message ≡ SocketMessage.Text line → line ≡ utf8 "/leave" ⊎ result ≡ Delivery.Broadcast line }
+{
+    match message {
+        SocketMessage::Text(text) => match text.as_str() {
+            "/leave" => Delivery::Close(3000),
+            _ => Delivery::Broadcast(text),
+        },
+        SocketMessage::Binary(bytes) => Delivery::Echo(bytes),
+    }
+}

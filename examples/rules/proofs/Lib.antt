@@ -11,4 +11,4 @@ pub ruleset default_tactic = auto
 pub limits-largest-returns-clause-at_least_all {𝓁} : limits-largest-returns-clause-at_least_all-goal {𝓁}
 limits-largest-returns-clause-at_least_all known i number found =
   let below = at_bound known.args.numbers.now i found in
-  known.loop-at.invariant i number (omega only (below, known.loop-at-test.is, known.len.ensures.value)) found
+  known.loop-at.invariant.0 i number (omega only (below, known.loop-at-test.is, known.len.ensures.value)) found

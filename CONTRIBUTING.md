@@ -94,10 +94,12 @@ npm run test:pool                  # run compiled Workers with local bindings
 npm run deploy:check               # bundle the eight examples without uploading
 ```
 
-After building, use `npm run test:pool -- --project platform` for Workflows or
-`npm run test:pool -- --project storage` for D1, R2 and KV. The [testing guide](docs/testing.md)
-includes Docker instructions for PostgreSQL and Containers, a coverage map and
-the difference between a runtime assertion and a source proof.
+**Prove application decisions first.** Trust Cloudflare’s documented service behavior.
+Add a runtime test only for a specific gap in our code, such as translating a rejected
+promise across the Wasm boundary. Name the gap in the test or its comment, check for
+overlap with the Node suite and retire the case when a proof covers the same path.
+See the [coverage map](docs/testing.md). Run a single project with
+`npm run test:pool -- --project platform`.
 
 Use local fixtures, private temporary directories and ephemeral ports for tests.
 Wait for readiness signals and repeat new tests in parallel before review.
@@ -112,8 +114,8 @@ panicking `src/main.rs` wrappers into `test/build`. The refusal tests verify
 that neither wrapper can pass a proof. The signing fixture in `test/signing`
 exercises the crypto functions separately.
 
-The separate proof job runs only if
-`RATTLE_CHECK_RELEASE` is configured in GitHub. Say which checks you ran,
+The proof job defaults to the release pinned in `toolchain.json`. A repository can
+override it with `RATTLE_CHECK_RELEASE` to select a toolchain with recorded proofs. Say which checks you ran,
 which you skipped and whether you tested on Cloudflare. Include a small
 reproduction for bug fixes and update the guide if an API changes.
 

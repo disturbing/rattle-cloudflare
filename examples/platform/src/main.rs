@@ -3,8 +3,10 @@
 
 use worker::{
     Ai, Answer, Binding, Body, Cache, Connection, Dispatch, Email, Error, Headers, Json, Kv, RateLimit, Request, Response, Retries, Rollback, Service,
-    SocketMessage, StepError, Steps, Stream, Tcp, WebSocket, Worker, WorkerLoader, WorkflowEvent, Workflows, fetch_streamed,
+    SocketMessage, StepError, Steps, Stream, Tcp, WebSocket, Worker, WorkerLoader, WorkflowEvent, fetch_streamed,
 };
+
+mod orders;
 
 fn main() {
     Worker::new()
@@ -51,7 +53,7 @@ fn json(value: &Json) -> Response {
 fn route(request: Request, body: Stream) -> Result<Response, Error> {
     let path = String::from(request.path());
     if let Some(rest) = path.strip_prefix("/orders/") {
-        return orders(&request.method, rest, body);
+        return orders::handle(&request.method, rest, body);
     }
     Ok(match path.as_str() {
         // Only opt in on a public route that the origin can serve by itself.
@@ -192,24 +194,9 @@ fn converse(argument: Vec<u8>) -> Result<(), Error> {
     Ok(())
 }
 
-/// POST starts an order, GET gives its status, and PUT pays it.
-fn orders(method: &str, id: &str, body: Stream) -> Result<Response, Error> {
-    let orders = Workflows::new("ORDERS");
-    Ok(match method {
-        "POST" => Response::text(201, &orders.create(Some(id), Json::parse(&whole_text(body)?)?)?),
-        "PUT" => {
-            orders.send_event(id, "paid", Json::parse(&whole_text(body)?)?)?;
-            Response::text(200, "sent")
-        }
-        _ => json(&orders.status(id)?),
-    })
-}
-
 fn release(action: Rollback) -> Result<(), Error> {
-    if action.step == "hold" {
-        if let Some(receipt) = action.output {
-            Kv::new("SEEN").put(&format!("released:{}", action.id), receipt.as_bytes())?;
-        }
+    if let Some(receipt) = orders::receipt(&action.step, action.output) {
+        Kv::new("SEEN").put(&format!("released:{}", action.id), receipt.as_bytes())?;
     }
     Ok(())
 }
@@ -226,14 +213,11 @@ fn order(steps: &Steps, event: WorkflowEvent) -> Result<Json, Error> {
             Err(error) => return Err(StepError::Retry(error.0)),
         };
         let attempt = before.checked_add(1).ok_or_else(|| StepError::Stop(String::from("too many attempts")))?;
-        if let Err(error) = seen.put(&tries, &vec![b'x'; attempt][..]) {
-            return Err(StepError::Retry(error.0));
-        }
-        if before == 0 { Err(StepError::Retry(String::from("busy"))) } else { Ok(format!("reserved on try {attempt}")) }
+        orders::reservation(attempt, seen.put(&tries, &vec![b'x'; attempt][..]))
     })?;
     steps.run_with_rollback("hold", || Ok(format!("receipt:{}", event.id)))?;
     if event.parameters.get("refuse").is_some() {
-        steps.run("refuse", || Err(StepError::Stop(String::from("refused"))))?;
+        steps.run("refuse", orders::refuse)?;
     }
     steps.sleep("rest", 1)?;
     let paid = steps.wait_for_event("payment", "paid", 60000)?;

@@ -1,0 +1,25 @@
+#![dialect(Rust)]
+
+ghost { from text.TextBytes use bytes as utf8 };
+ghost { from Rattle.app.types use jobs-Action as Action };
+
+pub enum Action {
+    Retry,
+    Ack,
+    Fail,
+    Record,
+}
+
+/// Only the first delivery of "later" is retried. Subsequent deliveries are recorded.
+pub fn action(body: &str, attempts: u32) -> Action
+    ensures retry { result ≡ Action.Retry ↔ (body.now ≡ utf8 "later" × attempts ≡ 1) }
+    ensures ack { result ≡ Action.Ack ↔ body.now ≡ utf8 "done" }
+    ensures fail { result ≡ Action.Fail ↔ body.now ≡ utf8 "bad" }
+{
+    match body {
+        "later" if attempts == 1 => Action::Retry,
+        "done" => Action::Ack,
+        "bad" => Action::Fail,
+        _ => Action::Record,
+    }
+}

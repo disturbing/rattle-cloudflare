@@ -1,6 +1,7 @@
+#![dialect(Rust)]
 //! GET /users/NAME reads a user from KV, PUT /users/NAME writes one, and both answer with JSON.
 
-use worker::{Kv, Request, Response, fetch, fetch_manual, request_cf};
+use worker::{Error, Kv, Request, Response, fetch, fetch_manual, request_cf};
 
 pub fn handle(request: Request) -> Response {
     if request.path() == "/location" {
@@ -22,20 +23,35 @@ pub fn handle(request: Request) -> Response {
     };
     let users = Kv::new("USERS");
     match request.method.as_str() {
-        "GET" => match users.get(name) {
-            Ok(Some(value)) => user(name, &value),
-            Ok(None) => failed(404, "no such user"),
-            Err(error) => failed(500, &error.0),
-        },
-        "PUT" => match users.put(name, &request.body[..]) {
-            Ok(()) => user(name, &request.body),
-            Err(error) => failed(500, &error.0),
-        },
+        "GET" => read(name, users.get(name)),
+        "PUT" => written(name, &request.body, users.put(name, &request.body[..])),
         _ => failed(405, "GET or PUT"),
     }
 }
 
-fn location() -> Result<Response, worker::Error> {
+fn read(name: &str, lookup: Result<Option<Vec<u8>>, Error>) -> Response
+    ensures found { (value : _) → lookup ≡ Ok (Some value) → result.status ≡ 200 }
+    ensures missing { lookup ≡ Ok None → result.status ≡ 404 }
+    ensures unavailable { (error : _) → lookup ≡ Err error → result.status ≡ 500 }
+{
+    match lookup {
+        Ok(Some(value)) => user(name, &value),
+        Ok(None) => failed(404, "no such user"),
+        Err(error) => failed(500, &error.0),
+    }
+}
+
+fn written(name: &str, value: &Vec<u8>, write: Result<(), Error>) -> Response
+    ensures saved { result.status ≡ 200 ↔ write ≡ Ok tt }
+    ensures unavailable { (error : _) → write ≡ Err error → result.status ≡ 500 }
+{
+    match write {
+        Ok(()) => user(name, value),
+        Err(error) => failed(500, &error.0),
+    }
+}
+
+fn location() -> Result<Response, Error> {
     let country = optional(request_cf("country")?);
     let city = optional(request_cf("city")?);
     Ok(Response::json(200, &format!("{{\"country\":{},\"city\":{}}}", country, city)))
@@ -48,12 +64,16 @@ fn optional(value: Option<String>) -> String {
     }
 }
 
-fn user(name: &str, value: &Vec<u8>) -> Response {
+fn user(name: &str, value: &Vec<u8>) -> Response
+    ensures success { result.status ≡ 200 }
+{
     let value = String::from_utf8_lossy(&value[..]).into_owned();
     Response::json(200, &format!("{{\"name\":{},\"bio\":{}}}", quoted(name), quoted(&value)))
 }
 
-fn failed(status: u16, why: &str) -> Response {
+fn failed(status: u16, why: &str) -> Response
+    ensures status_code { result.status ≡ status }
+{
     Response::json(status, &format!("{{\"error\":{}}}", quoted(why)))
 }
 

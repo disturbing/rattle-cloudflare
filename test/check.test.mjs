@@ -217,7 +217,7 @@ test('proves webhook status rules and refuses to accept a missing signature', pr
   cpSync(join(repository, 'examples/signing/src'), join(made, 'src'), { recursive: true });
   const { status, stdout, stderr } = check(made);
   assert.equal(status, 0, stderr);
-  for (const rule of ['missing', 'rejected', 'unavailable', 'accepted']) {
+  for (const rule of ['missing', 'wrong_length', 'width', 'rejected', 'unavailable', 'accepted', 'verified', 'failed']) {
     assert.ok(stdout.includes(`ensures ${rule} {`), stdout);
   }
 
@@ -232,13 +232,18 @@ test('proves webhook status rules and refuses to accept a missing signature', pr
 test('proves rules, and refuses a false one', proves, (t) => {
   const { status, stdout, stderr } = check(repository, ['examples/rules/src/main.rs']);
   assert.equal(status, 0, stderr);
-  assert.ok(stdout.includes('examples/rules/src/limits.rt:26: `largest` ensures at_least_all { specs.IsAtLeastAll result numbers.now }'));
 
   const made = folder(t, {});
   cpSync(join(repository, 'examples/rules'), made, { recursive: true, filter: (path) => !path.endsWith('build') });
   const limits = readFileSync(join(made, 'src/limits.rt'), 'utf8');
+  const line = text => limits.split('\n').findIndex(row => row.includes(text)) + 1;
+  assert.ok(stdout.includes('examples/rules/src/limits.rt:' + line('ensures at_least_all') +
+    ': `largest` ensures at_least_all { specs.IsAtLeastAll result numbers.now }'));
+  for (const rule of ['minimum', 'maximum', 'rounded_discount', 'least_bound']) {
+    assert.ok(stdout.includes(`ensures ${rule} {`), stdout);
+  }
   writeFileSync(join(made, 'src/limits.rt'), limits.replace('asked.max(1).min(100)', 'asked.max(1).min(101)'));
-  isRefused(check(made), "src/limits.rt:9: the rule `in_range` isn't proved");
+  isRefused(check(made), "src/limits.rt:" + line('asked.max(1)') + ": the rule `in_range` isn't proved");
   // A proof can't assume what it has to show.
   writeFileSync(join(made, 'src/limits.rt'), limits);
   const proofs = readFileSync(join(made, 'proofs/Lib.antt'), 'utf8');

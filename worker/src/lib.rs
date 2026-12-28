@@ -111,10 +111,6 @@ impl Response {
         self.after.push(later::Job { work, argument });
         self
     }
-
-    pub fn json(status: u16, body: &str) -> Response {
-        Response::new(status, "application/json", body.as_bytes().to_vec())
-    }
 }
 
 fn optional_text(operation: u8, name: &str) -> Result<Option<String>, Error> {

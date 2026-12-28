@@ -19,7 +19,7 @@ The first build downloads the compiler. Wrangler regenerates `build/` on each sa
 
 Open `wrangler.jsonc` to find commented examples for KV, D1, R2 and other services.
 For KV, create a namespace with `npx wrangler kv namespace create USERS`, then
-add the returned binding to your config. See the [KV handler](https://github.com/disturbing/rattle-cloudflare/blob/main/examples/kv-json/src/users.rs).
+add the returned binding to your config. See the [KV handler](https://github.com/disturbing/rattle-cloudflare/blob/main/examples/kv-json/src/users.rt).
 
 ## Deploy
 

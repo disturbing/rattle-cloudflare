@@ -2,14 +2,37 @@
 
 use worker::{Error, Response, crypto};
 
-/// The parser supplies None for an absent or malformed signature.
-pub fn receive(body: &[u8], signature: Option<Vec<u8>>) -> Response
+/// A single "sha256=" header value must have 64 hex digits after its prefix.
+pub fn receive(body: &[u8], signature: Option<&str>) -> Response
     ensures missing { signature ≡ None → result.status ≡ 401 }
+    ensures wrong_length { (raw : _) → signature ≡ Some raw → length raw.now ≢ 71 → result.status ≡ 401 }
 {
     match signature {
         None => respond(Ok(false)),
-        Some(mac) => respond(crypto::verify_hmac_sha256("WEBHOOK_SECRET", body, &mac)),
+        Some(raw) => match decode(raw) {
+            None => respond(Ok(false)),
+            Some(mac) => respond(crypto::verify_hmac_sha256("WEBHOOK_SECRET", body, &mac)),
+        },
     }
+}
+
+fn decode(raw: &str) -> Option<[u8; 32]>
+    ensures width { length raw.now ≢ 71 → result ≡ None }
+{
+    if raw.len() != "sha256=".len() + 64 {
+        return None;
+    }
+    let hex = raw.strip_prefix("sha256=")?;
+    let mut pairs = hex.as_bytes().chunks(2);
+    let mut mac = [0u8; 32];
+    for byte in mac.iter_mut() {
+        let digits = std::str::from_utf8(pairs.next()?).ok()?;
+        if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        *byte = u8::from_str_radix(digits, 16).ok()?;
+    }
+    Some(mac)
 }
 
 /// Only a positive verdict can lead to a 200. A host error is a separate case.
@@ -24,7 +47,18 @@ fn respond(verification: Result<bool, Error>) -> Response
         Err(error) => Err(error),
     };
     match lookup {
-        Ok(reply) => reply,
+        Ok(status) => app_reply(status),
         Err(_) => Response::text(500, "webhook processing failed"),
+    }
+}
+
+fn app_reply(status: u16) -> Response
+    ensures verified { status ≡ 200 → result.status ≡ 200 }
+    ensures failed { status ≢ 200 → result.status ≡ 502 }
+{
+    if status == 200 {
+        Response::text(200, "verified")
+    } else {
+        Response::text(502, "GitHub App lookup failed")
     }
 }

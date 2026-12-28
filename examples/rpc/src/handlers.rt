@@ -1,4 +1,7 @@
+#![dialect(Rust)]
 //! Methods that other Workers call, and calls of them.
+
+ghost { from Rattle.worker.types use bindings-Answer as Answer, json_value-Json as Json, json_value-Json-list-back as json_list };
 
 use worker::{
     Answer, Arguments, Binding, Body, DurableObjects, Error, Json, ObjectContext, Request, Response, Scheduled, StreamedResponse,
@@ -37,7 +40,9 @@ fn add(arguments: Arguments) -> Result<Answer, Error> {
     Ok(Answer::Json(Json::int(sum)))
 }
 
-fn forward(_arguments: Arguments) -> Result<Answer, Error> {
+fn forward(_arguments: Arguments) -> Result<Answer, Error>
+    ensures first_argument { result ≡ Ok (Answer.Reference 0) }
+{
     Ok(Answer::Reference(0))
 }
 
@@ -61,7 +66,9 @@ fn echo(arguments: Arguments) -> Result<Answer, Error> {
 }
 
 /// Return the arguments in a list, keeping nested bytes as Uint8Arrays for the caller.
-fn bundle(arguments: Arguments) -> Result<Answer, Error> {
+fn bundle(arguments: Arguments) -> Result<Answer, Error>
+    ensures preserves_blobs { result ≡ Ok (Answer.JsonWithBytes (Json.List (json_list arguments.values)) arguments.blobs) }
+{
     Ok(Answer::JsonWithBytes(Json::List(arguments.values), arguments.blobs))
 }
 
@@ -148,7 +155,9 @@ fn endless(body: &Body, _nothing: Vec<u8>) -> Result<(), Error> {
 }
 
 /// The props come from the binding, so a caller can't claim another role.
-fn whoami(arguments: Arguments) -> Result<Answer, Error> {
+fn whoami(arguments: Arguments) -> Result<Answer, Error>
+    ensures binding_props { result ≡ Ok (Answer.Json arguments.props) }
+{
     Ok(Answer::Json(arguments.props))
 }
 
@@ -194,7 +203,14 @@ fn handle(request: Request) -> Response {
         }
         _ => {}
     }
-    match route(&request) {
+    reply(route(&request))
+}
+
+fn reply(outcome: Result<Json, Error>) -> Response
+    ensures success { (value : _) → outcome ≡ Ok value → result.status ≡ 200 }
+    ensures failure { (error : _) → outcome ≡ Err error → result.status ≡ 500 }
+{
+    match outcome {
         Ok(value) => Response::json(200, &value.write()),
         Err(error) => Response::text(500, &error.0),
     }

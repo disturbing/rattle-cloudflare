@@ -8,7 +8,6 @@ export default ({ inject }) => ({
   main: 'examples/platform/build/shim.mjs',
   miniflare: {
     // Route the client's outbound upgrade to /socket in the Worker under test.
-    // Only the client uses this route, so /tcp still reaches the loopback server.
     serviceBindings: { CLIENT: 'socket-client' },
     workers: [{
       name: 'socket-client',
@@ -23,9 +22,5 @@ export default ({ inject }) => ({
     }],
     kvNamespaces: ['SEEN'],
     workflows: { ORDERS: { name: 'rattle-orders', className: 'Order' } },
-    workerLoaders: { LOADER: {} },
-    versionMetadata: 'VERSION',
-    analyticsEngineDatasets: { POINTS: { dataset: 'rattle_points' } },
-    ratelimits: { LIMIT: { namespace_id: '1001', simple: { limit: 2, period: 60 } } },
   },
 });

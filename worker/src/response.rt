@@ -6,6 +6,7 @@ use crate::{Response, Source};
 impl Response {
     pub fn new(status: u16, content_type: &str, body: Vec<u8>) -> Response
         ensures status_code { result.status ≡ status }
+        ensures bytes { result.body ≡ body }
     {
         let headers = vec![(String::from("content-type"), String::from(content_type))];
         Response { status, headers, body, after: Vec::new(), source: Source::Bytes }
@@ -15,5 +16,11 @@ impl Response {
         ensures status_code { result.status ≡ status }
     {
         Response::new(status, "text/plain; charset=utf-8", body.as_bytes().to_vec())
+    }
+
+    pub fn json(status: u16, body: &str) -> Response
+        ensures status_code { result.status ≡ status }
+    {
+        Response::new(status, "application/json", body.as_bytes().to_vec())
     }
 }

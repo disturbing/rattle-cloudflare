@@ -4,7 +4,7 @@
 
 ## What is covered
 
-**Live** records a previous check on Cloudflare. **workerd** runs in Cloudflare’s local runtime.
+**Live** records a previous check on Cloudflare. **Unverified** marks an integration we have not exercised directly. **workerd** runs in Cloudflare’s local runtime.
 **Stand-in** means a local fixture implements just the calls the Worker makes.
 [Run the integration suites](testing.md) to see which service effects each test observes.
 
@@ -31,22 +31,20 @@
 | Workflows | `Workflows` starts and asks; `Steps` does steps, retries, sleeps, waits for events | workerd, live |
 | Methods of other Workers and of Durable Objects, and serving them (RPC) | `Binding`, `DurableObjects::call`, `Worker::method`, `Worker::object_method` | workerd, live |
 | Workers AI, AI Gateway | `Ai`: `run`, `run_streamed`, `gateway` | stand-in, live |
-| Vectorize | `Binding` | stand-in for query, live upsert, query and get |
-| Images | `Binding` | workerd and live metadata and resizing |
-| Cache, rate limits, static assets | `Cache`, `RateLimit`, `Service` | workerd including local assets, live cache and rate limits |
+| Vectorize | `Binding` | live upsert, query and get |
+| Images | `Binding` | workerd stream and response adapter, live metadata and resizing |
+| Cache, rate limits, static assets | `Cache`, `RateLimit`, `Service` | workerd Cache, simulated rate verdicts and assets, live Cache and rate limits |
 | Worker Loaders | [`WorkerLoader::fetch`](#load-a-child-worker) | workerd |
 | Workers for Platforms | `Dispatch` | stand-in |
 | Inbound TCP | [`Worker::connect`](#accept-a-connection) | workerd service binding |
 | TCP, WebSockets to and from other servers | `Tcp`, `WebSocket` | workerd, live |
 | Analytics Engine | `Binding` | workerd |
 | [Version metadata](#verify-version-metadata-on-cloudflare) | `Binding::new("VERSION").get("id")` | workerd, live |
-| Containers | [Echo example](../examples/containers) via `DurableObjects::fetch` | workerd with Docker |
-| Hyperdrive | [PostgreSQL example](../examples/postgres) via `pg` and `Binding` | workerd with local PostgreSQL 16 |
+| Containers | [Echo example](../examples/containers) via `DurableObjects::fetch` | optional local Wrangler with Docker |
+| Hyperdrive | [PostgreSQL example](../examples/postgres) via `pg` and `Binding` | optional workerd with local PostgreSQL 16 |
 | Raw Hyperdrive connection | `Tcp::hyperdrive` | workerd with a local TCP peer |
-| mTLS certificates, VPC services | `Service::fetch` | stand-in for HTTP forwarding only |
-| Stream, email sending, Secrets Store, Flagship | `Binding` | workerd upload metadata, local email capture, rotation and flag fallback |
-| Pipelines | `Binding` | local no-op checks the call only |
-| AI Search, Browser Run, K2 | `Binding` | [stand-ins](../test/pool/services) for search, screenshot and binary records |
+| mTLS certificates, VPC services | `Service::fetch` | unverified |
+| AI Search, Stream, Browser Run, email sending, Pipelines, K2, Secrets Store, Flagship | `Binding` | unverified against managed services |
 
 `Binding` calls any method that takes and gives JSON, bytes, streams or responses:
 
@@ -118,7 +116,7 @@ fn inspect() -> Result<Response, Error> {
 its status, body and `location` header when present. Check the destination
 before sending credentials in a follow-up request. Both calls buffer the body.
 
-The [KV example](../examples/kv-json/src/users.rs) returns the visitor's
+The [KV example](../examples/kv-json/src/users.rt) returns the visitor's
 country and city at `/location`, with JSON `null` for unavailable values.
 The [local tests](../test/request.test.mjs) provide an upstream redirect for
 `/redirect` and compare it with the same request through `/proxy`.
@@ -377,7 +375,7 @@ fn add(arguments: Arguments) -> Result<Answer, Error> {
 A method takes JSON, bytes, dates and streams, and gives JSON, bytes, a stream or a response. An error reaches the caller as its
 message. `arguments.props` is what the caller's binding was configured with, so a method can trust it. Build with `--entrypoint default
 --entrypoint Admin --object Counter`. From Rattle, call a method with `Binding::new("MATHS").call("add", vec![..]).json()?`, or on an
-object with `DurableObjects::new("COUNTERS").call("name", "increment", vec![..]).json()?`. [`examples/rpc`](../examples/rpc/src/handlers.rs) has all of it.
+object with `DurableObjects::new("COUNTERS").call("name", "increment", vec![..]).json()?`. [`examples/rpc`](../examples/rpc/src/handlers.rt) has all of it.
 
 #### Forward a callback or an RPC target
 
@@ -415,12 +413,12 @@ fn attachment(arguments: Arguments) -> Result<Answer, Error> {
 }
 ```
 
-The [`bundle` example](../examples/rpc/src/handlers.rs) reuses the incoming `arguments.values` and
+The [`bundle` example](../examples/rpc/src/handlers.rt) reuses the incoming `arguments.values` and
 `arguments.blobs`. A missing or invalid index rejects the call. Reserve single-key `$bytes` objects
 for these references. Use `Answer::Json` to return them literally.
 
 When calling a binding from Rattle, choose `send_with_bytes()` to keep nested binary data.
-The [`relay` method](../examples/rpc/src/handlers.rs) forwards the resulting `Answer::JsonWithBytes`
+The [`relay` method](../examples/rpc/src/handlers.rt) forwards the resulting `Answer::JsonWithBytes`
 to JavaScript. The first element holds the JSON and the second holds the byte buffers in
 index order. Ordinary numeric lists stay lists. A result with a literal single-key `$bytes`
 object is rejected in this mode to avoid confusing it with a buffer reference.
@@ -458,9 +456,9 @@ object must remember across restarts goes in its storage. [`examples/events`](..
 | JavaScript host and bindings | [Workerd tests](../test), including [signals](../test/signals.test.mjs) and [signing](../test/signing.test.mjs) | These tests cover selected cases. [Service coverage](#what-is-covered) distinguishes live tests, stand-ins and gaps. |
 | Deployed Wasm | Runtime tests and Wrangler bundle checks | [Rattled’s Wasm proof inventory](https://github.com/disturbing/Rattled/blob/main/rattle/compiler/backend/wasm/PROOF.md) covers parts of the compiler. Whole-module generation, `wasm-opt` and host execution remain outside the verdict. |
 
-The [webhook contracts](../examples/signing/src/webhook.rt) prove that an absent parsed signature
-or a negative verdict returns 401. A verifier error returns 500, and a 200 requires a positive verdict.
-[Runtime tests](../test/pool/signing) exercise the parser, Web Crypto and the outgoing request.
+The [webhook contracts](../examples/signing/src/webhook.rt) prove that a missing signature,
+a value of the wrong byte length or a negative verdict returns 401. A verifier error returns 500, and a 200 requires a positive verdict.
+[Runtime tests](../test/signing.test.mjs) exercise the parser, Web Crypto and the outgoing request.
 See [how proofs and integration tests fit together](testing.md#what-a-proof-leaves-open)
 and the [existing Wasm verification work](verified-wasm.md).
 

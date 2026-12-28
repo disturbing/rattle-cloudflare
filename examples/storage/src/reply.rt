@@ -1,0 +1,34 @@
+#![dialect(Rust)]
+//! HTTP responses for storage results.
+
+use worker::{Error, Object, Response};
+
+pub fn finish(outcome: Result<Response, Error>) -> Response
+    ensures unchanged { (reply : _) → outcome ≡ Ok reply → result ≡ reply }
+    ensures unavailable { (error : _) → outcome ≡ Err error → result.status ≡ 500 }
+{
+    match outcome {
+        Ok(response) => response,
+        Err(error) => Response::text(500, &error.0),
+    }
+}
+
+/// A D1 batch or an R2 put can only be acknowledged after a successful write.
+pub fn created(write: Result<(), Error>, message: &str) -> Result<Response, Error>
+    ensures created { (reply : _) → result ≡ Ok reply → write ≡ Ok tt × reply.status ≡ 201 }
+    ensures failed { (error : _) → write ≡ Err error ↔ result ≡ Err error }
+{
+    write?;
+    Ok(Response::text(201, message))
+}
+
+/// Preserve the bytes of either a complete object or a range, including an empty object.
+pub fn object(found: Option<Object>, content_type: Option<&str>) -> Response
+    ensures missing { found ≡ None → result.status ≡ 404 }
+    ensures present { (item : _) → found ≡ Some item → result.status ≡ 200 × result.body ≡ item.body }
+{
+    match found {
+        Some(item) => Response::new(200, content_type.unwrap_or(&item.content_type), item.body),
+        None => Response::text(404, "no such file"),
+    }
+}

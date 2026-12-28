@@ -34,8 +34,8 @@ async function workerProject(file) {
   };
 }
 
-export default defineConfig(async ({ mode }) => {
-  const directory = mode === 'docker' ? 'test/docker' : 'test/pool';
+export default defineConfig(async () => {
+  const directory = 'test/pool';
   const projects = globSync(`${directory}/*/config.mjs`).sort().map(workerProject);
   if (!projects.length) throw new Error(`No Worker projects in ${directory}`);
   return { envDir: false, test: { projects: await Promise.all(projects) } };

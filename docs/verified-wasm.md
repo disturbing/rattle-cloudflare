@@ -36,7 +36,7 @@ not rebuild their proofs.
    transitions over modeled service replies. Keep [integration tests](testing.md)
    for actual delivery, durable state and failure behavior.
 
-Today the [paired D1 test](../test/pool/optimizer/storage.test.mjs) sends the same
-requests to development and optimized builds and inspects each database. It can
-catch a difference on that sequence. Neither matching replies nor valid Wasm
-establishes semantic equivalence for all programs.
+The [paired Wasm test](../test/pool/optimizer/storage.test.mjs) intercepts D1 calls from
+both builds. It checks the SQL parameters and HTTP replies across a rejected promise
+and a successful retry. This exercises the packager and host on one sequence.
+It cannot establish semantic equivalence for all programs.

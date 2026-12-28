@@ -144,13 +144,12 @@ and the rules example. G-005 extends these checks to event handlers.
 - [x] Remove disconnected requests, abort listeners and timers.
 - [x] [Exercise concurrency, timeout and disconnects in workerd](test/signals.test.mjs) using queue state and a real HTTP connection.
 
-## G-014: Test compiled Workers with Cloudflare’s Vitest pool
+## G-014: Prove Worker behavior and test the remaining runtime gaps
 - status: done
-- group: Developer tools
-- scope: test/pool, test/docker, test/services, runtime/host.mjs, examples/signing, docs
+- group: Source proofs
+- scope: examples, worker/src/response.rt, test/pool, runtime/host.mjs, docs
 
-- [x] Run [all ten examples](docs/testing.md) across the local and Docker suites in CI.
-- [x] Check [Workflow replay, retry and rollback](test/pool/platform/workflows.test.mjs) and inspect [D1, KV and R2 state](test/pool/storage).
-- [x] Preserve [WebSocket close attachments after hibernation](test/pool/chat/chat.test.mjs).
-- [x] Prove [webhook response rules](examples/signing/src/webhook.rt) and test the parser and Web Crypto in workerd.
+- [x] [Prove application decisions](docs/testing.md) for storage, queues, Workflows, chat, RPC, rules and webhooks.
+- [x] Verify the checker rejects a [missing-signature regression](test/check.test.mjs).
+- [x] Exercise [Workflow replay and rollback dispatch](test/pool/platform/workflows.test.mjs) and preserve [closed WebSocket data](test/pool/chat/chat.test.mjs) in the JavaScript host.
 - [x] Compare [development and optimized Wasm](test/pool/optimizer) and document [upstream verification work](docs/verified-wasm.md).
