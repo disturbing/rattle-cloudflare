@@ -1,0 +1,12 @@
+{
+  "checks": [
+    "check",
+    "intel",
+    "windows",
+    "test (ubuntu-latest, 22.19.0)",
+    "test (ubuntu-latest, 26)",
+    "test (ubuntu-24.04-arm, 26)",
+    "test (macos-15, 26)"
+  ],
+  "most": 8
+}

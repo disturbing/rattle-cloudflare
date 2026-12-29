@@ -4,6 +4,13 @@ For a small fix, go straight to a pull request. For larger changes, choose an
 [open goal](GOALS.md) and check [open PRs](https://github.com/disturbing/rattle-cloudflare/pulls)
 for work in progress. Mention the goal ID and the part you plan to tackle in an issue or draft PR.
 
+## How a contribution lands
+
+Open your pull request from a fork. It can be a draft while you work on it. Once it is ready, a maintainer
+reviews it and merges it. Nothing from outside lands without that review. People and agents who can write
+to this repository follow [AGENTS.md](AGENTS.md), where a pull request that is no draft lands by itself
+after its checks have passed.
+
 ## Run a Worker locally
 
 Use Node 22.19 or newer. Linux needs `xz`. See the [platform notes](#toolchain)
