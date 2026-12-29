@@ -1,8 +1,16 @@
 {
   "name": "rattle-cloudflare",
-  "version": "0.27.0",
+  "version": "0.27.1",
   "description": "Write Cloudflare Workers in Rattle. Unofficial.",
-  "keywords": ["cloudflare", "cloudflare-workers", "workers", "rattle", "wasm", "webassembly", "wrangler"],
+  "keywords": [
+    "cloudflare",
+    "cloudflare-workers",
+    "workers",
+    "rattle",
+    "wasm",
+    "webassembly",
+    "wrangler"
+  ],
   "homepage": "https://github.com/disturbing/rattle-cloudflare#readme",
   "bugs": "https://github.com/disturbing/rattle-cloudflare/issues",
   "repository": {

@@ -169,7 +169,7 @@ trust the workflow only [once the package exists](https://docs.npmjs.com/cli/v11
 first version by hand, from the tag of its release. This needs an npm account with two-factor authentication.
 
 ```sh
-git clone --depth 1 --branch v0.27.0 https://github.com/disturbing/rattle-cloudflare.git first-publish
+git clone --depth 1 --branch v0.27.1 https://github.com/disturbing/rattle-cloudflare.git first-publish
 cd first-publish
 npm login
 npm publish
