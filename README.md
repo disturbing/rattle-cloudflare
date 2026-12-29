@@ -55,7 +55,7 @@ The template already contains `AGENTS.md`. The copy step makes its Rattle skill 
 <summary>System requirements and troubleshooting</summary>
 
 - Apple silicon Macs, ARM64 Linux and x86-64 Linux with AVX2 run the compiler natively. Linux needs `xz`.
-- Windows x64 with AVX2 runs the pinned [Windows compiler](https://github.com/disturbing/rattle/releases/tag/toolchain-a0d1f44ef) natively. Keep the bundled `tar.exe` on PATH.
+- Windows x64 with AVX2 runs the [Windows compiler](https://github.com/disturbing/rattled/releases/tag/toolchain-0f23e9cff) natively. Keep the bundled `tar.exe` on PATH.
 - Intel Macs with AVX2 on macOS 15+ use the [Intel compiler preview](CONTRIBUTING.md#intel-mac-compiler). Use `RATTLE_CLOUDFLARE_DOCKER=1` to opt out.
 - On Windows ARM64, older Intel Macs and other hosts, start Docker before running Wrangler.
 - Wrangler includes workerd. Self-hosting requires workerd **1.20250521.0** or later. See the [tested versions](CONTRIBUTING.md#toolchain).

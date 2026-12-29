@@ -1,22 +1,21 @@
 {
-  "release": "22a629a34",
+  "release": "0f23e9cff",
   "archives": {
     "x86_64-windows": {
-      "release": "a0d1f44ef",
-      "url": "https://github.com/disturbing/rattle/releases/download/toolchain-a0d1f44ef/rattle-a0d1f44ef-x86_64-windows.zip",
-      "sha256": "4da59d0d670b2466e0c04184da7f4f6b6296274445a629f97875764a3c6a161f"
+      "url": "https://github.com/disturbing/rattled/releases/download/toolchain-0f23e9cff/rattle-0f23e9cff-x86_64-windows.zip",
+      "sha256": "f02e52be106c753d93c6b598b4c174a82f0cbc70273936d7e5376ad043b3888b"
     },
     "arm64-macos": {
-      "url": "https://github.com/disturbing/rattle/releases/download/toolchain-22a629a34/rattle-22a629a34-arm64-macos.tar.xz",
-      "sha256": "9c4ffe5761a3ad15b387a8a18984b5156dd6e610579ac6b231c4f4753425c753"
+      "url": "https://github.com/disturbing/rattled/releases/download/toolchain-0f23e9cff/rattle-0f23e9cff-arm64-macos.tar.xz",
+      "sha256": "1e70428d3fef831eb01ea162ccf3735e737bd7fdaa4c29052226b23986802646"
     },
     "x86_64-linux": {
-      "url": "https://github.com/disturbing/rattle/releases/download/toolchain-22a629a34/rattle-22a629a34-x86_64-linux.tar.xz",
-      "sha256": "856fa5e31406f37736581b1db9a3b54c82df782e5ad99349a156cf055c81de72"
+      "url": "https://github.com/disturbing/rattled/releases/download/toolchain-0f23e9cff/rattle-0f23e9cff-x86_64-linux.tar.xz",
+      "sha256": "5c9efef53be20e8a4915a5074b0ae0d8084c5067132e036b8f4cb04472a4a378"
     },
     "arm64-linux": {
-      "url": "https://github.com/disturbing/rattle/releases/download/toolchain-22a629a34/rattle-22a629a34-arm64-linux.tar.xz",
-      "sha256": "cbb509f87364ee63794bd686759ce0b18ccfa8fdcf632f0b7af5c77119dae03d"
+      "url": "https://github.com/disturbing/rattled/releases/download/toolchain-0f23e9cff/rattle-0f23e9cff-arm64-linux.tar.xz",
+      "sha256": "c12cbac4e8de52bd5118589ed4a69a22d602c1309d687165a5b4f140341927e5"
     },
     "x86_64-macos": {
       "release": "6741933e6",
