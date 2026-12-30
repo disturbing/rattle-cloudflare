@@ -47,7 +47,7 @@ jobs:
         run: npm run build:examples
       - run: npm run build:fixtures
       - name: Exercise the runtime in local workerd
-        run: node --test test/toolchain.test.mjs test/worker.test.mjs test/chat.test.mjs test/events.test.mjs test/storage.test.mjs test/platform.test.mjs test/signing.test.mjs test/rpc.test.mjs test/checked.test.mjs test/fetch.test.mjs
+        run: node --test test/toolchain.test.mjs test/worker.test.mjs test/chat.test.mjs test/events.test.mjs test/storage.test.mjs test/platform.test.mjs test/signing.test.mjs test/rpc.test.mjs test/checked.test.mjs test/fetch.test.mjs test/batch.test.mjs
       - run: npm run deploy:check
         env:
           WRANGLER_SEND_METRICS: "false"
@@ -78,7 +78,7 @@ jobs:
           JS
       - run: npm run build:examples
       - run: npm run build:fixtures
-      - run: node --test test/toolchain.test.mjs test/worker.test.mjs test/chat.test.mjs test/events.test.mjs test/storage.test.mjs test/platform.test.mjs test/signing.test.mjs test/rpc.test.mjs test/checked.test.mjs test/fetch.test.mjs test/bench.test.mjs
+      - run: node --test test/toolchain.test.mjs test/worker.test.mjs test/chat.test.mjs test/events.test.mjs test/storage.test.mjs test/platform.test.mjs test/signing.test.mjs test/rpc.test.mjs test/checked.test.mjs test/fetch.test.mjs test/batch.test.mjs test/bench.test.mjs
       - run: npm run deploy:check
         env:
           WRANGLER_SEND_METRICS: "false"

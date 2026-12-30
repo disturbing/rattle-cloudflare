@@ -107,6 +107,7 @@ Name the binding in `wrangler.jsonc`, and use that name in the code. `wrangler.j
 |---|---|
 | KV, R2, D1, queues | `Kv`, `R2`, `D1` (`query`, `execute`, `batch`), `Queue` |
 | Durable Objects | `DurableObjects::new("ROOMS")`: `.fetch(name, &request)`, `.call(name, method, vec![..]).json()?`; inside, `ObjectContext` |
+| Tables of a Durable Object | `object.sql("SELECT ..", &[..])?` gives rows. `object.batch(&[("..", vec![..]), ..])?` runs statements all or nothing, as for a migration. |
 | Long polling | In a Durable Object fetch, `object.wait_for_signal("topic", 30000)?`. Wake with `wake_one` or `wake_all`. Signals are ephemeral. |
 | Methods of another Worker | `Binding::new("MATHS").call("add", vec![..]).json()?` |
 | Variables and secrets | `variable("NAME")?` |

@@ -75,6 +75,18 @@ impl ObjectContext {
         d1::rows(wire::call(17, &fields[..])?.unwrap_or(Vec::new()))
     }
 
+    /// Runs the statements in order, in one transaction. If one fails, none of them happens. Several `sql` calls,
+    /// or several statements in one, don't have that: what ran before the one that fails stays.
+    pub fn batch(&self, statements: &[(&str, Vec<Value>)]) -> Result<(), Error> {
+        let encoded = d1::encode_all(statements);
+        let mut fields: Vec<&[u8]> = Vec::new();
+        for field in encoded.iter() {
+            fields.push(&field[..]);
+        }
+        wire::call(69, &fields[..])?;
+        Ok(())
+    }
+
     /// When the alarm is set for, in milliseconds since 1970.
     pub fn alarm(&self) -> Result<Option<u64>, Error> {
         let time = Binding::storage().call("getAlarm", Vec::new()).json()?;

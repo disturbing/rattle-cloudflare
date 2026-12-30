@@ -38,14 +38,7 @@ impl D1 {
 
     /// Runs the statements in order. If one fails, none of them happens.
     pub fn batch(&self, statements: &[(&str, Vec<Value>)]) -> Result<(), Error> {
-        let mut encoded: Vec<Vec<u8>> = Vec::new();
-        for (sql, values) in statements.iter() {
-            encoded.push(sql.as_bytes().to_vec());
-            encoded.push(values.len().to_string().as_bytes().to_vec());
-            for value in values.iter() {
-                encoded.push(encode(value));
-            }
-        }
+        let encoded = encode_all(statements);
         let mut fields: Vec<&[u8]> = vec![self.binding.as_bytes()];
         for field in encoded.iter() {
             fields.push(&field[..]);
@@ -65,6 +58,19 @@ impl D1 {
         }
         Ok(wire::call(operation, &fields[..])?.unwrap_or(Vec::new()))
     }
+}
+
+/// Each statement as fields: its text, how many values it has, and those.
+pub(crate) fn encode_all(statements: &[(&str, Vec<Value>)]) -> Vec<Vec<u8>> {
+    let mut encoded: Vec<Vec<u8>> = Vec::new();
+    for (sql, values) in statements.iter() {
+        encoded.push(sql.as_bytes().to_vec());
+        encoded.push(values.len().to_string().as_bytes().to_vec());
+        for value in values.iter() {
+            encoded.push(encode(value));
+        }
+    }
+    encoded
 }
 
 /// A reply that holds rows: how many columns, their names, then each row's values.
