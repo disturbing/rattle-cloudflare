@@ -15,6 +15,7 @@ imitation of the service. **Untested** should work by its documentation, but nob
 | Streaming tails | [`Worker::tail_stream`](#receive-streaming-traces) | workerd |
 | Cron, queues, email, tail | `.scheduled`, `.queue`, `.email`, `.tail` | workerd; cron and queues: live |
 | Durable Objects: requests, alarms, WebSockets | `.object`, `.websocket` | workerd, live |
+| [All or nothing in a Durable Object's database](#change-a-durable-objects-tables-all-or-nothing) | `ObjectContext::batch` | workerd |
 | [Long polling in Durable Objects](#wait-for-a-durable-object-signal) | `ObjectContext::wait_for_signal`, `wake_one`, `wake_all`, `waiting` | workerd |
 | Workflow rollbacks | [`Steps::run_with_rollback`](#roll-back-a-workflow-step) | workerd |
 | Workflows | `.workflow` | workerd, live |
@@ -188,6 +189,23 @@ The module receives no parent bindings and its global outbound access is
 disabled. Only pass the request fields it needs. The [platform example](../examples/platform/src/main.rs)
 uses fixed source and sends just the body to `/child`. Its workerd test checks
 the response bytes, status, headers and absence of the parent's KV binding.
+
+### Change a Durable Object's tables, all or nothing
+
+`object.batch` runs statements in order in one transaction (`transactionSync`). If one fails, none of them happens and the
+call gives its error. With several `object.sql` calls, or several statements in one, what ran before the failure stays.
+So keep a step of a migration and the note that it has run in one batch.
+
+```rust
+object.batch(&[
+    ("INSERT INTO steps VALUES (?)", vec![Value::Integer(2)]),
+    ("ALTER TABLE notes ADD COLUMN author TEXT", vec![]),
+    ("CREATE INDEX notes_by_author ON notes (author)", vec![]),
+])?;
+```
+
+If `steps` has a primary key and another request has already run step 2, the first statement fails and nothing is changed.
+`batch` gives no rows. `BEGIN` and `SAVEPOINT` aren't allowed in a Durable Object's SQL.
 
 ### Wait for a Durable Object signal
 

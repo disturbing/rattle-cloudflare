@@ -437,6 +437,17 @@ const operations = {
 // A D1 value: a tag, then an i64, an f64, text or bytes.
 const NULL = 0, INTEGER = 1, REAL = 2, TEXT = 3, BLOB = 4;
 
+// Each statement's text, how many values it has, and those.
+function decodeStatements(fields) {
+  const statements = [];
+  for (let at = 0; at < fields.length;) {
+    const end = at + 2 + Number(text(fields[at + 1]));
+    statements.push({ sql: text(fields[at]), values: fields.slice(at + 2, end).map(decodeValue) });
+    at = end;
+  }
+  return statements;
+}
+
 function decodeValue(field) {
   const view = new DataView(field.buffer, field.byteOffset, field.length);
   switch (field[0]) {
@@ -590,13 +601,8 @@ Object.assign(operations, {
   },
   // D1 statements that all happen, or none: for each its text, how many values, and the values.
   31: async ({ env }, [name, ...fields]) => {
-    const database = binding(env, text(name), 'prepare'), statements = [];
-    for (let at = 0; at < fields.length;) {
-      const end = at + 2 + Number(text(fields[at + 1]));
-      statements.push(database.prepare(text(fields[at])).bind(...fields.slice(at + 2, end).map(decodeValue)));
-      at = end;
-    }
-    await database.batch(statements);
+    const database = binding(env, text(name), 'prepare');
+    await database.batch(decodeStatements(fields).map(({ sql, values }) => database.prepare(sql).bind(...values)));
     return [OK, []];
   },
   // Any method of a binding, of the object's storage, of an email or of a cache: where, its name, the steps to the result
@@ -831,6 +837,15 @@ Object.assign(operations, {
   },
   67: seal,
   68: open,
+  // Statements on an object's own database, in one transaction. What fails throws, and that undoes all of them.
+  69: async (state, fields) => {
+    const storage = inObject(state), statements = decodeStatements(fields);
+    storage.transactionSync(() => {
+      // A cursor that isn't read to its end may not have run the whole statement.
+      for (const { sql, values } of statements) storage.sql.exec(sql, ...values).toArray();
+    });
+    return [OK, []];
+  },
   // Read one field on demand. Keep incoming metadata off the outgoing request and its headers.
   53: async ({ request }, [name]) => {
     const cf = request?.cf, key = text(name);
